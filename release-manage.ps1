@@ -15,10 +15,10 @@ $Component="$App/$App.RuntimeAccessibility"
 $Launcher='com.heytap.wearable.launcher'
 $Mailbox="/data/user_de/0/$Launcher/files/watchworkshop-theme"
 $RuntimeMark="/data/user_de/0/$Launcher/files/watchworkshop-runtime.json"
-$HookShas=@('6e46e44d3b4f5fc2162b60dd90b5de2b3c2e4f4cfcf50d87eee5c5071883f722','0a5654f86c5fa2570d74f9877ff9abe974dcb82ba71c66869b4607f09182c07d','9b8116a64219e919e0f76777f9bbefb4f42821e651a337d109a21a3a457823f1','4bc93055211b1c070155b45808955b6e41380c51edc63010ba8f0f759c508ac0','d0d3406f1ce940f20f2089b2962c41d5eb0830249cd781887f37fecc90c088d7','aff84e9105a66738234398db5e5beef4fd67b384a804308479cfda472ef349a1','fdbf56b324eb29fd37f9d92644b051194503024ea34fcca4b1ddcdd9ecb3d46a','46b4ae970215c889e36524c3969b66e45bba45100afd973daae07947f531ea19')
+$HookShas=@('6e46e44d3b4f5fc2162b60dd90b5de2b3c2e4f4cfcf50d87eee5c5071883f722','0a5654f86c5fa2570d74f9877ff9abe974dcb82ba71c66869b4607f09182c07d','9b8116a64219e919e0f76777f9bbefb4f42821e651a337d109a21a3a457823f1','4bc93055211b1c070155b45808955b6e41380c51edc63010ba8f0f759c508ac0','d0d3406f1ce940f20f2089b2962c41d5eb0830249cd781887f37fecc90c088d7','aff84e9105a66738234398db5e5beef4fd67b384a804308479cfda472ef349a1','fdbf56b324eb29fd37f9d92644b051194503024ea34fcca4b1ddcdd9ecb3d46a','46b4ae970215c889e36524c3969b66e45bba45100afd973daae07947f531ea19','417f6efe67882cb4a4ba82b41ac732f2ea20cb93e015ba5bde8bf794f1dc0c0c')
 $ThemeSha='706205ab96a67bfca062bca5152f89fe7cfaddc5ed9db2fe121d1697723dca74'
 if(!$Adb){$Adb=Join-Path $BundleRoot 'tools/adb/adb.exe';if(!(Test-Path -LiteralPath $Adb)){$found=Get-Command adb -ErrorAction SilentlyContinue;if($found){$Adb=$found.Source}}}
-if(!(Test-Path -LiteralPath $Adb -PathType Leaf)){throw '找不到 adb。安装包请完整解压；源码运行请传 -Adb。'}
+if(!(Test-Path -LiteralPath $Adb -PathType Leaf)){throw '找不到 adb。请从 Android 官方下载并解压 Platform Tools，将 adb 加入 PATH，或传 -Adb 指定 adb.exe 的完整路径。'}
 function Run-Adb([string[]]$NativeArguments,[switch]$Global){
     $all=@();if(!$Global){$all+=@('-s',$Serial)};$all+=$NativeArguments
     $info=New-Object Diagnostics.ProcessStartInfo

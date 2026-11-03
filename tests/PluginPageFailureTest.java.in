@@ -1,0 +1,220 @@
+package dev.codex.watchworkshop;
+
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.util.ArrayDeque;
+import java.util.Deque;
+
+/** Real Activity callbacks with a deterministic UI queue; no Android/WebView engine is run. */
+final class PluginPageFailureTest {
+    private static int checks, cases;
+    private static PluginManifest fixture;
+
+    public static void main(String[] args) throws Exception {
+        fixture = PluginManifest.parse(new String(Files.readAllBytes(Paths.get(args[0])), StandardCharsets.UTF_8));
+        interceptedResource();
+        loadCallbacks();
+        mainDocument();
+        consoleErrors();
+        optionalIcon();
+        firstError();
+        documentChange();
+        replacedView();
+        normalLoad();
+        System.out.println("PluginPageFailureTest: OK (" + cases + " cases, " + checks + " checks)");
+    }
+
+    private static void interceptedResource() {
+        Ui ui = new Ui();
+        ui.response = new WebResourceResponse(404);
+        WebResourceResponse response = ui.client.shouldInterceptRequest(ui.web, request("/app.js", false));
+        check(response.getStatusCode() == 404 && ui.pageError.isEmpty(), "IO callback does not mutate UI");
+        ui.drain();
+        check(ui.pageError.contains("/app.js") && ui.pageError.contains("HTTP 404"), "intercepted missing script is reported");
+        check(ui.web != null && ui.renders == 1 && ui.closed == 0, "error keeps document and operation channel");
+        cases++;
+    }
+
+    private static void loadCallbacks() {
+        Ui css = new Ui();
+        css.client.onReceivedError(css.web, request("/style.css", false), new WebResourceError("unreadable"));
+        check(css.pageError.contains("/style.css") && css.pageError.contains("unreadable"), "CSS load error is readable");
+        Ui bridge = new Ui();
+        bridge.client.onReceivedHttpError(bridge.web, request("/__owo/bridge.js", false), new WebResourceResponse(500));
+        check(bridge.pageError.contains("/__owo/bridge.js") && bridge.web != null, "bridge HTTP failure leaves native navigation available");
+        cases++;
+    }
+
+    private static void mainDocument() {
+        Ui ui = new Ui();
+        ui.response = new WebResourceResponse(404);
+        ui.client.shouldInterceptRequest(ui.web, request("/index.html", true));
+        ui.drain();
+        check(ui.fatal.contains("HTTP 404") && ui.web == null, "main document keeps native failure path");
+        cases++;
+    }
+
+    private static void consoleErrors() {
+        for (String message : new String[] {"Uncaught SyntaxError: bad token", "Uncaught (in promise) Error: failed"}) {
+            Ui ui = new Ui();
+            boolean handled = ui.console.onConsoleMessage(new ConsoleMessage(ConsoleMessage.MessageLevel.ERROR, message, origin() + "/app.js", 17));
+            check(handled && ui.pageError.contains(message) && ui.pageError.contains("app.js:17"), "script diagnostic contains original error and source");
+            check(ui.web != null && ui.closed == 0, "script error does not reload or close pending operations");
+        }
+        Ui warning = new Ui();
+        check(!warning.console.onConsoleMessage(new ConsoleMessage(ConsoleMessage.MessageLevel.WARNING, "warning", "", 0)), "console warning is not promoted to failure");
+        check(warning.pageError.isEmpty(), "warning leaves native header unchanged");
+        cases++;
+    }
+
+    private static void optionalIcon() {
+        Ui ui = new Ui();
+        WebResourceRequest icon = request("/__owo/icon/com.example.removed.png", false);
+        ui.response = new WebResourceResponse(404);
+        ui.client.shouldInterceptRequest(ui.web, icon);
+        ui.drain();
+        ui.client.onReceivedHttpError(ui.web, icon, ui.response);
+        ui.console.onConsoleMessage(new ConsoleMessage(ConsoleMessage.MessageLevel.ERROR, "Failed to load resource", icon.getUrl().toString(), 0));
+        check(ui.pageError.isEmpty(), "missing application icon is not a page failure");
+        cases++;
+    }
+
+    private static void firstError() {
+        Ui ui = new Ui();
+        ui.client.onReceivedError(ui.web, request("/app.js", false), new WebResourceError("first"));
+        String first = ui.pageError;
+        ui.console.onConsoleMessage(new ConsoleMessage(ConsoleMessage.MessageLevel.ERROR, "later consequence", origin() + "/app.js", 1));
+        check(ui.pageError.equals(first) && ui.renders == 1, "first actionable diagnostic is retained");
+        cases++;
+    }
+
+    private static void documentChange() {
+        Ui ui = new Ui();
+        ui.response = new WebResourceResponse(404);
+        ui.client.shouldInterceptRequest(ui.web, request("/old.js", false));
+        ui.client.onPageStarted(ui.web, origin() + "/new.html", null);
+        ui.drain();
+        check(ui.pageError.isEmpty(), "queued error from old document cannot overwrite new page");
+        ui.client.onReceivedError(ui.web, request("/new.js", false), new WebResourceError("new"));
+        check(ui.pageError.contains("/new.js"), "new document can report its own failure");
+        ui.client.onPageStarted(ui.web, origin() + "/index.html", null);
+        check(ui.pageError.isEmpty(), "explicit navigation clears previous document diagnostic");
+        cases++;
+    }
+
+    private static void replacedView() {
+        Ui ui = new Ui();
+        WebView old = ui.web;
+        ui.response = new WebResourceResponse(500);
+        ui.client.shouldInterceptRequest(old, request("/app.js", false));
+        ui.web = new WebView();
+        ui.drain();
+        ui.console.onConsoleMessage(new ConsoleMessage(ConsoleMessage.MessageLevel.ERROR, "old console", origin() + "/app.js", 1));
+        check(ui.pageError.isEmpty(), "old WebView callbacks cannot overwrite replacement");
+        ui.destroyed = true;
+        ui.client.onReceivedError(ui.web, request("/app.js", false), new WebResourceError("late"));
+        check(ui.pageError.isEmpty(), "destroyed Activity ignores errors");
+        cases++;
+    }
+
+    private static void normalLoad() {
+        Ui ui = new Ui();
+        ui.client.shouldInterceptRequest(ui.web, request("/app.js", false));
+        ui.drain();
+        ui.client.onPageFinished(ui.web, origin() + "/index.html");
+        check(ui.pageError.isEmpty() && ui.opened == 1, "successful page still opens its bridge");
+        ui.client.onPageFinished(ui.web, origin() + "/index.html");
+        check(ui.opened == 1, "no duplicate port setup");
+        cases++;
+    }
+
+    private static String origin() { return PluginPageRoutes.origin(fixture.id); }
+    private static WebResourceRequest request(String path, boolean main) { return new WebResourceRequest(origin() + path, main); }
+    private static void check(boolean value, String label) {
+        if (!value) throw new AssertionError(label);
+        checks++;
+    }
+
+    private static final class Ui {
+        String id = fixture.id, pageError = "", fatal = "";
+        PluginManifest manifest = fixture;
+        WebView web = new WebView();
+        int documentGeneration, renders, closed, opened;
+        boolean destroyed, portWanted;
+        final Deque<Runnable> queue = new ArrayDeque<>();
+        WebResourceResponse response = new WebResourceResponse(200);
+        final PageClient client = new PageClient();
+        final PageConsole console = new PageConsole(web);
+
+        Ui() {
+            client.onPageStarted(web, origin() + "/index.html", null);
+            renders = closed = 0;
+        }
+        void drain() { while (!queue.isEmpty()) queue.removeFirst().run(); }
+        boolean destroyed() { return destroyed; }
+        void onUi(Runnable action) { queue.addLast(action); }
+        void renderHeader() { renders++; }
+        void showFailure(String message) { fatal = message; web = null; }
+        void closePort() { closed++; }
+        void openPort() { opened++; }
+        WebResourceResponse serve(WebResourceRequest request) { return response; }
+
+        /* PRODUCTION_PAGE_FAILURE_CALLBACKS */
+    }
+
+    private static final class Uri {
+        final URI value;
+        Uri(String value) { this.value = URI.create(value); }
+        static Uri parse(String value) { return new Uri(value); }
+        String getPath() { return value.getPath(); }
+        String getLastPathSegment() {
+            String path = getPath();
+            return path == null || path.isEmpty() ? null : path.substring(path.lastIndexOf('/') + 1);
+        }
+        @Override public String toString() { return value.toString(); }
+    }
+    private static final class WebView {}
+    private static final class WebResourceRequest {
+        final Uri uri;
+        final boolean main;
+        WebResourceRequest(String url, boolean main) { uri = Uri.parse(url); this.main = main; }
+        Uri getUrl() { return uri; }
+        boolean isForMainFrame() { return main; }
+    }
+    private static final class WebResourceResponse {
+        final int status;
+        WebResourceResponse(int status) { this.status = status; }
+        int getStatusCode() { return status; }
+    }
+    private static final class WebResourceError {
+        final String description;
+        WebResourceError(String description) { this.description = description; }
+        String getDescription() { return description; }
+    }
+    private static class WebViewClient {
+        public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) { return false; }
+        public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) { return null; }
+        public void onPageStarted(WebView view, String url, Object favicon) {}
+        public void onPageFinished(WebView view, String url) {}
+        public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {}
+        public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse response) {}
+    }
+    private static class WebChromeClient {
+        public boolean onConsoleMessage(ConsoleMessage message) { return false; }
+    }
+    private static final class ConsoleMessage {
+        enum MessageLevel { ERROR, WARNING }
+        final MessageLevel level;
+        final String message, source;
+        final int line;
+        ConsoleMessage(MessageLevel level, String message, String source, int line) {
+            this.level = level; this.message = message; this.source = source; this.line = line;
+        }
+        MessageLevel messageLevel() { return level; }
+        String message() { return message; }
+        String sourceId() { return source; }
+        int lineNumber() { return line; }
+    }
+}

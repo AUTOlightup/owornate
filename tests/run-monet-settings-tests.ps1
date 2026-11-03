@@ -37,7 +37,7 @@ New-Item -ItemType Directory -Path $runtime -Force | Out-Null
 
 $production = @(
     'PluginManifest.java', 'PluginRepository.java', 'PluginRunner.java',
-    'ExternalPlugins.java', 'CaptureSettings.java', 'MonetSettings.java',
+    'ExternalPlugins.java', 'AppHooks.java', 'CaptureSettings.java', 'MonetSettings.java',
     'ThemeConfig.java', 'ModuleState.java'
 ) | ForEach-Object { Join-Path $projectRoot ('src/dev/codex/watchworkshop/' + $_) }
 $stubs = @(

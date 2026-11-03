@@ -41,7 +41,9 @@ final class WidgetHostManager {
     }
 
     private static final String SOURCE = Payloads.FILES + "widget-host";
-    private static final String[] PAYLOAD = {"widget-manage.sh", "WatchHide-Launcher-Hook-v13.js"};
+    /** v13 stays the install/upgrade target for older shared hooks; v14 is used only by the plugin migration. */
+    static final String[] PAYLOAD = {"widget-manage.sh", "WatchHide-Launcher-Hook-v13.js",
+            "WatchHide-Launcher-Hook-v14.js"};
     /** 状态读取与系统开关：脚本应在 5 秒内有输出，整体 10 秒。 */
     private static final int QUICK_READ_MS = 5000, QUICK_TOTAL_MS = 10000;
     /** 安装、更新或启停运行组件：脚本内的启动与旁路准备留给 35 秒读取、45 秒总时限。 */

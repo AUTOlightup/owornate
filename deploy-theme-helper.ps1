@@ -173,7 +173,8 @@ if (-not $PSBoundParameters.ContainsKey('ExpectedHookSha') -and
         'd0d3406f1ce940f20f2089b2962c41d5eb0830249cd781887f37fecc90c088d7',
         'aff84e9105a66738234398db5e5beef4fd67b384a804308479cfda472ef349a1',
         'fdbf56b324eb29fd37f9d92644b051194503024ea34fcca4b1ddcdd9ecb3d46a',
-        '46b4ae970215c889e36524c3969b66e45bba45100afd973daae07947f531ea19'
+        '46b4ae970215c889e36524c3969b66e45bba45100afd973daae07947f531ea19',
+        '417f6efe67882cb4a4ba82b41ac732f2ea20cb93e015ba5bde8bf794f1dc0c0c'
     )) {
     $ExpectedHookSha = $hookSha
 }

@@ -1,0 +1,24 @@
+/* 一键隐藏：在 /__owo/base.css 之上的少量补充。 */
+.state {
+  display: block;
+  margin: 2px 0 8px;
+  padding: 10px 12px;
+  border-radius: 18px;
+  background: var(--ow-surface);
+  border: 0.5px solid var(--ow-outline);
+}
+.state-title { display: block; font-size: 17px; font-weight: 500; }
+.state-detail { display: block; margin-top: 2px; color: var(--ow-muted); font-size: 11px; overflow-wrap: anywhere; }
+.state-detail:empty { display: none; }
+.state.hidden { background: var(--ow-accent-surface); border-color: var(--ow-select-ring); }
+.state.hidden .state-title { color: var(--ow-accent); }
+.state.warning { background: var(--ow-warning-bg); }
+.state.warning .state-detail { color: var(--ow-warning); }
+.chevron { flex: none; color: var(--ow-weak); font-size: 18px; }
+.radio {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--ow-accent);
+}

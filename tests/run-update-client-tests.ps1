@@ -1,13 +1,14 @@
 ﻿[CmdletBinding()]
 param(
-    [string]$JdkHome =
-        'C:/Users/Administrator/Documents/Codex/2026-09-23/new-chat/work/toolchain/jdk-21.0.12.1+1',
-    [string]$JsonJar =
-        'C:/Users/Administrator/Documents/Codex/2026-10-10/new-chat/work/deps/json-20240303.jar',
+    [string]$JdkHome = $env:JAVA_HOME,
+    [string]$JsonJar = $env:OWORNATE_JSON_JAR,
     [string]$BuildRoot = ''
 )
 
 $ErrorActionPreference = 'Stop'
+if ([string]::IsNullOrWhiteSpace($JdkHome) -or [string]::IsNullOrWhiteSpace($JsonJar)) {
+    throw 'Pass -JdkHome and -JsonJar, or set JAVA_HOME and OWORNATE_JSON_JAR.'
+}
 
 $projectRoot = Split-Path -Parent $PSScriptRoot
 if ([string]::IsNullOrWhiteSpace($BuildRoot)) {

@@ -24,6 +24,7 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -38,7 +39,7 @@ interface UpgradeVerifier {
     void verify(PluginManifest manifest) throws Exception;
 }
 
-/** File-backed repository for reviewed shell plugins and inert launcher payloads. */
+/** File-backed repository for reviewed shell plugins, inert launcher payloads and page plugins. */
 final class PluginRepository {
     private static final Set<Path> ACTIVE_UPGRADES = new HashSet<>();
     private static final String INSTALLED = "installed";
@@ -53,7 +54,10 @@ final class PluginRepository {
     private static final String SCRIPT = "plugin.sh";
     private static final String HOOK = "hook.js";
     private static final String THEME = "theme.jar";
+    private static final String CONTROL = "control.sh";
+    private static final String PAGE_PREFIX = "page/";
     private static final String CONFIG = "config.json";
+    private static final String PENDING_CONFIG = ".config-pending.json";
 
     private static final int MAX_ARCHIVE = 512 * 1024;
     private static final int MAX_UNPACKED = 256 * 1024;
@@ -61,6 +65,7 @@ final class PluginRepository {
     private static final int MAX_LAUNCHER_UNPACKED = 2 * 1024 * 1024;
     private static final int MAX_MANIFEST = 32 * 1024;
     private static final int MAX_CONFIG = 128 * 1024;
+    private static final int MAX_APP_FILE = 1024 * 1024;
     private static final Pattern PENDING_TOKEN = Pattern.compile(
             "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
 
@@ -99,10 +104,9 @@ final class PluginRepository {
         Files.createDirectory(stagedDir);
         boolean complete = false;
         try {
-            writeNew(stagedDir.resolve(MANIFEST), staged.manifestBytes);
-            if (staged.scriptBytes != null) writeNew(stagedDir.resolve(SCRIPT), staged.scriptBytes);
-            if (staged.hookBytes != null) writeNew(stagedDir.resolve(HOOK), staged.hookBytes);
-            if (staged.themeBytes != null) writeNew(stagedDir.resolve(THEME), staged.themeBytes);
+            for (Map.Entry<String, byte[]> file : staged.files.entrySet()) {
+                writeStaged(stagedDir, file.getKey(), file.getValue());
+            }
             complete = true;
             return new Pending(token, staged.manifest);
         } finally {
@@ -315,13 +319,40 @@ final class PluginRepository {
                 throw new IOException("插件载荷文件名无效: " + name);
             }
             Path dir = safeChild(ensureArea(INSTALLED), id, "plugin id");
-            Path file = dir.resolve(name);
-            requireRegularFile(file);
-            int limit = PluginManifest.LAUNCHER_RUNTIME.equals(manifest.runtime)
-                    ? MAX_LAUNCHER_UNPACKED : MAX_UNPACKED;
+            Path file = insidePackage(dir, name);
+            int limit = PluginManifest.SHELL_RUNTIME.equals(manifest.runtime)
+                    ? MAX_UNPACKED : MAX_LAUNCHER_UNPACKED;
             return readLimited(file, limit, "插件载荷");
         } catch (IOException e) {
             throw storageFailure("读取插件载荷失败", e);
+        }
+    }
+
+    /**
+     * Resolves one file of an installed app-v1 page. Returns null when the path is valid but
+     * the package does not contain it. Never follows symbolic links or leaves page/.
+     */
+    synchronized File pageFile(String id, String path) {
+        requireId(id);
+        if (PluginManifest.pagePathProblem(path) != null) return null;
+        try {
+            ensureRoot();
+            recoverInterruptedUpgrades();
+            PluginManifest manifest = readInstalled(id);
+            if (manifest == null || !manifest.app()) return null;
+            Path dir = safeChild(ensureArea(INSTALLED), id, "plugin id");
+            Path file = dir;
+            String[] segments = (PAGE_PREFIX + path).split("/");
+            for (int i = 0; i < segments.length; i++) {
+                file = file.resolve(segments[i]);
+                if (!exists(file)) return null;
+                if (i < segments.length - 1) requireRealDirectory(file);
+            }
+            requireRegularFile(file);
+            if (Files.size(file) > MAX_APP_FILE) throw new IOException("页面文件超过 1MiB");
+            return file.toFile();
+        } catch (IOException e) {
+            throw storageFailure("读取页面文件失败", e);
         }
     }
 
@@ -332,7 +363,79 @@ final class PluginRepository {
             recoverInterruptedUpgrades();
             PluginManifest manifest = readInstalled(id);
             if (manifest == null) throw new IllegalStateException("插件未安装: " + id);
+            // app-v1 has no declarative settings; its document is read through appConfig.
+            if (manifest.app()) return Collections.emptyMap();
             return readConfigAt(ensureArea(DATA), id, manifest);
+        } catch (IOException e) {
+            throw storageFailure("读取插件配置失败", e);
+        }
+    }
+
+    /** Saved app-v1 configuration in canonical form; "{}" before the first save. */
+    synchronized String appConfig(String id) {
+        Path file = appConfigPath(id, CONFIG);
+        try {
+            if (!exists(file)) return "{}";
+            requireRegularFile(file);
+            return PluginManifest.normalizeAppConfig(
+                    decodeUtf8(readLimited(file, MAX_CONFIG, "插件配置"), "插件配置"));
+        } catch (IOException e) {
+            throw storageFailure("读取插件配置失败", e);
+        }
+    }
+
+    /** The file control.sh reads outside configure; it may not exist yet. */
+    synchronized File appConfigFile(String id) {
+        return appConfigPath(id, CONFIG).toFile();
+    }
+
+    /** Writes a validated candidate for configure; the saved document stays unchanged. */
+    synchronized File stageAppConfig(String id, String json) throws IOException {
+        String canonical = PluginManifest.normalizeAppConfig(json);
+        Path file = appConfigPath(id, PENDING_CONFIG);
+        if (exists(file)) requireRegularFile(file);
+        writeAtomically(file, (canonical + "\n").getBytes(StandardCharsets.UTF_8));
+        return file.toFile();
+    }
+
+    /** Replaces the saved configuration with the staged candidate after configure succeeded. */
+    synchronized String commitAppConfig(String id) {
+        Path pending = appConfigPath(id, PENDING_CONFIG);
+        Path file = appConfigPath(id, CONFIG);
+        try {
+            requireRegularFile(pending);
+            String canonical = PluginManifest.normalizeAppConfig(
+                    decodeUtf8(readLimited(pending, MAX_CONFIG, "插件配置"), "插件配置"));
+            if (exists(file)) requireRegularFile(file);
+            try {
+                Files.move(pending, file, StandardCopyOption.ATOMIC_MOVE,
+                        StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(pending, file, StandardCopyOption.REPLACE_EXISTING);
+            }
+            return canonical;
+        } catch (IOException e) {
+            throw storageFailure("保存插件配置失败", e);
+        }
+    }
+
+    synchronized void discardAppConfig(String id) {
+        try {
+            Files.deleteIfExists(appConfigPath(id, PENDING_CONFIG));
+        } catch (IOException e) {
+            throw storageFailure("清理候选配置失败", e);
+        }
+    }
+
+    private Path appConfigPath(String id, String name) {
+        requireId(id);
+        try {
+            ensureRoot();
+            recoverInterruptedUpgrades();
+            PluginManifest manifest = readInstalled(id);
+            if (manifest == null) throw new IllegalStateException("插件未安装: " + id);
+            if (!manifest.app()) throw new IllegalStateException("仅 app-v1 插件使用页面配置");
+            return dataDir(id).toPath().resolve(name);
         } catch (IOException e) {
             throw storageFailure("读取插件配置失败", e);
         }
@@ -345,6 +448,7 @@ final class PluginRepository {
             recoverInterruptedUpgrades();
             PluginManifest manifest = readInstalled(id);
             if (manifest == null) throw new IllegalStateException("插件未安装: " + id);
+            if (manifest.app()) throw new IllegalStateException("app-v1 配置只能经页面保存");
             Map<String, String> validated = manifest.validateConfig(values);
 
             Path dataRoot = ensureArea(DATA);
@@ -419,7 +523,9 @@ final class PluginRepository {
         }
 
         Path dataRoot = safeChild(root, DATA, "data area");
-        Map<String, String> values = readConfigAt(dataRoot, current.id, current);
+        // app-v1 documents are kept as-is; the new control.sh owns any field migration.
+        Map<String, String> values = current.app() ? Collections.<String, String>emptyMap()
+                : readConfigAt(dataRoot, current.id, current);
         requireUpgradeCompatible(current, staged.manifest, values);
         return new UpgradeInspection(pendingDir, installedRoot, staged, current);
     }
@@ -543,6 +649,10 @@ final class PluginRepository {
         } catch (JSONException e) {
             throw new IOException("无法编码插件配置", e);
         }
+        writeAtomically(file, bytes);
+    }
+
+    private static void writeAtomically(Path file, byte[] bytes) throws IOException {
         Path dir = file.getParent();
         Path temporary = Files.createTempFile(dir, ".config-", ".tmp");
         try {
@@ -715,47 +825,47 @@ final class PluginRepository {
     private StagedPackage readStagedDirectory(Path dir) throws IOException {
         if (!exists(dir)) throw new IOException("待审核插件不存在");
         requireRealDirectory(dir);
-        Set<String> names = new HashSet<>();
-        try (DirectoryStream<Path> children = Files.newDirectoryStream(dir)) {
-            for (Path child : children) names.add(child.getFileName().toString());
-        }
         Path manifestFile = dir.resolve(MANIFEST);
         requireRegularFile(manifestFile);
-        byte[] manifestBytes = readLimited(manifestFile, MAX_MANIFEST, "插件清单");
-        PluginManifest manifest = parseManifest(manifestBytes);
-        Set<String> expected = packageFiles(manifest);
-        if (!names.equals(expected)) {
-            throw new IOException("待审核插件文件不符合 " + manifest.runtime + " 协议");
+        LinkedHashMap<String, byte[]> files = new LinkedHashMap<>();
+        collectStaged(dir, "", files, 0);
+        return validatePackageBytes(files, -1);
+    }
+
+    /** Reads every staged file; only app-v1's page/ and hooks/ trees may contain directories. */
+    private static void collectStaged(Path dir, String prefix, Map<String, byte[]> files, int depth)
+            throws IOException {
+        ArrayList<Path> children = new ArrayList<>();
+        try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir)) {
+            for (Path child : stream) children.add(child);
         }
-        byte[] scriptBytes = null;
-        byte[] hookBytes = null;
-        byte[] themeBytes = null;
-        if (names.contains(SCRIPT)) {
-            Path file = dir.resolve(SCRIPT);
-            requireRegularFile(file);
-            scriptBytes = readLimited(file, MAX_UNPACKED, "插件脚本");
+        if (depth > 0 && children.isEmpty()) throw new IOException("待审核插件包含空目录");
+        Collections.sort(children);
+        for (Path child : children) {
+            String name = prefix + child.getFileName().toString();
+            if (Files.isSymbolicLink(child)) throw new IOException("待审核插件包含符号链接: " + name);
+            if (Files.isDirectory(child, LinkOption.NOFOLLOW_LINKS)) {
+                boolean tree = depth == 0 ? name.equals("page") || name.equals("hooks")
+                        : name.startsWith(PAGE_PREFIX);
+                if (!tree || depth > PluginManifest.MAX_PAGE_DEPTH) {
+                    throw new IOException("待审核插件包含不支持的目录: " + name);
+                }
+                collectStaged(child, name + "/", files, depth + 1);
+                continue;
+            }
+            requireRegularFile(child);
+            if (files.size() >= PluginManifest.MAX_PAGE_FILES + 4) {
+                throw new IOException("待审核插件文件过多");
+            }
+            files.put(name, readLimited(child, MAX_LAUNCHER_UNPACKED, name));
         }
-        if (names.contains(HOOK)) {
-            Path file = dir.resolve(HOOK);
-            requireRegularFile(file);
-            hookBytes = readLimited(file, MAX_LAUNCHER_UNPACKED, "hook.js");
-        }
-        if (names.contains(THEME)) {
-            Path file = dir.resolve(THEME);
-            requireRegularFile(file);
-            themeBytes = readLimited(file, MAX_LAUNCHER_UNPACKED, "theme.jar");
-        }
-        return validatePackageBytes(manifestBytes, scriptBytes, hookBytes, themeBytes, names, -1);
     }
 
     private static StagedPackage readPackageBytes(byte[] archive) throws IOException {
         if (!hasCompleteEndRecord(archive)) throw new IOException("插件 ZIP 不完整或已截断");
 
-        byte[] manifestBytes = null;
-        byte[] scriptBytes = null;
-        byte[] hookBytes = null;
-        byte[] themeBytes = null;
-        Set<String> names = new HashSet<>();
+        LinkedHashMap<String, byte[]> files = new LinkedHashMap<>();
+        Set<String> folded = new HashSet<>();
         int total = 0;
         try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(archive))) {
             ZipEntry entry;
@@ -767,12 +877,14 @@ final class PluginRepository {
                 if (!isPackageFileName(name)) {
                     throw new IOException("插件 ZIP 包含路径不安全的额外项: " + name);
                 }
-                if (!names.add(name)) throw new IOException("插件 ZIP 重复包含 " + name);
+                if (files.containsKey(name) || !folded.add(name.toLowerCase(Locale.ROOT))) {
+                    throw new IOException("插件 ZIP 重复包含 " + name);
+                }
+                if (files.size() >= PluginManifest.MAX_PAGE_FILES + 4) {
+                    throw new IOException("插件 ZIP 文件过多");
+                }
                 byte[] bytes = readZipEntry(zip, MAX_LAUNCHER_UNPACKED - total, name);
-                if (MANIFEST.equals(name)) manifestBytes = bytes;
-                else if (SCRIPT.equals(name)) scriptBytes = bytes;
-                else if (HOOK.equals(name)) hookBytes = bytes;
-                else themeBytes = bytes;
+                files.put(name, bytes);
                 total += bytes.length;
                 zip.closeEntry();
             }
@@ -780,60 +892,108 @@ final class PluginRepository {
             throw new IOException("插件 ZIP 格式无效", e);
         }
 
-        if (manifestBytes == null) throw new IOException("插件 ZIP 缺少 plugin.json");
-        return validatePackageBytes(manifestBytes, scriptBytes, hookBytes, themeBytes, names,
-                archive.length);
+        if (!files.containsKey(MANIFEST)) throw new IOException("插件 ZIP 缺少 plugin.json");
+        return validatePackageBytes(files, archive.length);
     }
 
-    private static StagedPackage validatePackageBytes(byte[] manifestBytes, byte[] scriptBytes,
-            byte[] hookBytes, byte[] themeBytes, Set<String> names, int archiveSize)
+    private static StagedPackage validatePackageBytes(Map<String, byte[]> files, int archiveSize)
             throws IOException {
+        byte[] manifestBytes = files.get(MANIFEST);
         if (manifestBytes == null) throw new IOException("插件缺少 plugin.json");
         if (manifestBytes.length > MAX_MANIFEST) throw new IOException("plugin.json 超过 32KiB");
         PluginManifest manifest = parseManifest(manifestBytes);
-        if (!names.equals(packageFiles(manifest))) {
-            throw new IOException("插件文件不符合 " + manifest.runtime + " 协议");
-        }
-        long total = manifestBytes.length;
-        if (scriptBytes != null) total += scriptBytes.length;
-        if (hookBytes != null) total += hookBytes.length;
-        if (themeBytes != null) total += themeBytes.length;
+        long total = 0;
+        for (byte[] bytes : files.values()) total += bytes.length;
 
-        if (PluginManifest.SHELL_RUNTIME.equals(manifest.runtime)) {
-            if (archiveSize >= 0 && archiveSize > MAX_ARCHIVE) {
-                throw new IOException("插件 ZIP 超过 512KiB");
-            }
-            if (total > MAX_UNPACKED) throw new IOException("解压总大小超过 256KiB");
-            validateShellScript(scriptBytes);
-        } else {
+        if (manifest.app()) {
+            validateAppFiles(manifest, files);
             if (archiveSize >= 0 && archiveSize > MAX_LAUNCHER_ARCHIVE) {
                 throw new IOException("插件 ZIP 超过 2MiB");
             }
             if (total > MAX_LAUNCHER_UNPACKED) throw new IOException("解压总大小超过 2MiB");
-            validateHook(hookBytes);
-            if (themeBytes != null && themeBytes.length == 0) {
-                throw new IOException("theme.jar 不能为空");
+        } else {
+            if (!files.keySet().equals(packageFiles(manifest))) {
+                throw new IOException("插件文件不符合 " + manifest.runtime + " 协议");
+            }
+            if (PluginManifest.SHELL_RUNTIME.equals(manifest.runtime)) {
+                if (archiveSize >= 0 && archiveSize > MAX_ARCHIVE) {
+                    throw new IOException("插件 ZIP 超过 512KiB");
+                }
+                if (total > MAX_UNPACKED) throw new IOException("解压总大小超过 256KiB");
+                validateScript(files.get(SCRIPT), SCRIPT);
+            } else {
+                if (archiveSize >= 0 && archiveSize > MAX_LAUNCHER_ARCHIVE) {
+                    throw new IOException("插件 ZIP 超过 2MiB");
+                }
+                if (total > MAX_LAUNCHER_UNPACKED) throw new IOException("解压总大小超过 2MiB");
+                validateHook(files.get(HOOK), HOOK);
+                byte[] themeBytes = files.get(THEME);
+                if (themeBytes != null && themeBytes.length == 0) {
+                    throw new IOException("theme.jar 不能为空");
+                }
             }
         }
-        return new StagedPackage(manifest, manifestBytes, scriptBytes, hookBytes, themeBytes);
+        return new StagedPackage(manifest, files);
     }
 
-    private static void validateShellScript(byte[] scriptBytes) throws IOException {
-        if (scriptBytes == null) throw new IOException("插件 ZIP 缺少 plugin.sh");
-        String script = decodeUtf8(scriptBytes, "plugin.sh");
+    /** control.sh, the page entry and declared Hooks are required; page/ may hold more files. */
+    private static void validateAppFiles(PluginManifest manifest, Map<String, byte[]> files)
+            throws IOException {
+        Set<String> required = new HashSet<>();
+        required.add(MANIFEST);
+        required.add(CONTROL);
+        for (String target : manifest.targets) required.add(PluginManifest.hookFile(target));
+        int pages = 0;
+        Set<String> folded = new HashSet<>();
+        for (Map.Entry<String, byte[]> file : files.entrySet()) {
+            String name = file.getKey();
+            if (!folded.add(name.toLowerCase(Locale.ROOT))) {
+                throw new IOException("插件文件忽略大小写后重名: " + name);
+            }
+            if (required.contains(name)) continue;
+            if (!name.startsWith(PAGE_PREFIX)) throw new IOException("插件文件不符合 app-v1 协议: " + name);
+            String path = name.substring(PAGE_PREFIX.length());
+            String problem = PluginManifest.pagePathProblem(path);
+            if (problem != null) throw new IOException(problem + ": " + name);
+            if (++pages > PluginManifest.MAX_PAGE_FILES) throw new IOException("页面文件最多 64 个");
+            byte[] bytes = file.getValue();
+            if (bytes.length > MAX_APP_FILE) throw new IOException("页面文件超过 1MiB: " + name);
+            if (PluginManifest.pageText(path)) {
+                String text = decodeUtf8(bytes, name);
+                if (text.indexOf('\0') >= 0) throw new IOException(name + " 不能包含 NUL");
+            }
+        }
+        for (String name : required) {
+            if (!files.containsKey(name)) throw new IOException("app-v1 插件缺少 " + name);
+        }
+        if (!files.containsKey(PAGE_PREFIX + manifest.pageEntry)) {
+            throw new IOException("page.entry 指向的页面不在包内: " + manifest.pageEntry);
+        }
+        validateScript(files.get(CONTROL), CONTROL);
+        if (files.get(CONTROL).length > MAX_APP_FILE) throw new IOException("control.sh 超过 1MiB");
+        for (String target : manifest.targets) {
+            String name = PluginManifest.hookFile(target);
+            validateHook(files.get(name), name);
+            if (files.get(name).length > MAX_APP_FILE) throw new IOException(name + " 超过 1MiB");
+        }
+    }
+
+    private static void validateScript(byte[] scriptBytes, String label) throws IOException {
+        if (scriptBytes == null) throw new IOException("插件 ZIP 缺少 " + label);
+        String script = decodeUtf8(scriptBytes, label);
         if (script.indexOf('\0') >= 0) throw new IOException("插件文件不能包含 NUL");
-        if (script.isEmpty()) throw new IOException("plugin.sh 不能为空");
-        if (script.charAt(0) == '\uFEFF') throw new IOException("plugin.sh 不能包含 UTF-8 BOM");
-        if (script.indexOf('\r') >= 0) throw new IOException("plugin.sh 必须使用 LF 换行");
+        if (script.isEmpty()) throw new IOException(label + " 不能为空");
+        if (script.charAt(0) == '﻿') throw new IOException(label + " 不能包含 UTF-8 BOM");
+        if (script.indexOf('\r') >= 0) throw new IOException(label + " 必须使用 LF 换行");
     }
 
-    private static void validateHook(byte[] hookBytes) throws IOException {
-        if (hookBytes == null) throw new IOException("插件缺少 hook.js");
-        String hook = decodeUtf8(hookBytes, "hook.js");
-        if (hook.isEmpty()) throw new IOException("hook.js 不能为空");
-        if (hook.charAt(0) == '\uFEFF') throw new IOException("hook.js 不能包含 UTF-8 BOM");
-        if (hook.indexOf('\0') >= 0) throw new IOException("hook.js 不能包含 NUL");
-        if (hook.indexOf('\r') >= 0) throw new IOException("hook.js 必须使用 LF 换行");
+    private static void validateHook(byte[] hookBytes, String label) throws IOException {
+        if (hookBytes == null) throw new IOException("插件缺少 " + label);
+        String hook = decodeUtf8(hookBytes, label);
+        if (hook.isEmpty()) throw new IOException(label + " 不能为空");
+        if (hook.charAt(0) == '﻿') throw new IOException(label + " 不能包含 UTF-8 BOM");
+        if (hook.indexOf('\0') >= 0) throw new IOException(label + " 不能包含 NUL");
+        if (hook.indexOf('\r') >= 0) throw new IOException(label + " 必须使用 LF 换行");
     }
 
     private static PluginManifest parseManifest(byte[] manifestBytes) throws IOException {
@@ -845,10 +1005,16 @@ final class PluginRepository {
     }
 
     private static boolean isPackageFileName(String name) {
-        return MANIFEST.equals(name) || SCRIPT.equals(name) || HOOK.equals(name)
-                || THEME.equals(name);
+        if (MANIFEST.equals(name) || SCRIPT.equals(name) || HOOK.equals(name)
+                || THEME.equals(name) || CONTROL.equals(name)) return true;
+        if (name.equals(PluginManifest.hookFile(PluginManifest.TARGET_LAUNCHER))
+                || name.equals(PluginManifest.hookFile(PluginManifest.TARGET_SETTINGS))
+                || name.equals(PluginManifest.hookFile(PluginManifest.TARGET_SYSTEMUI))) return true;
+        return name.startsWith(PAGE_PREFIX)
+                && PluginManifest.pagePathProblem(name.substring(PAGE_PREFIX.length())) == null;
     }
 
+    /** Exact file sets of the two fixed-layout runtimes. */
     private static Set<String> packageFiles(PluginManifest manifest) {
         HashSet<String> names = new HashSet<>();
         names.add(MANIFEST);
@@ -864,11 +1030,38 @@ final class PluginRepository {
         HashSet<String> names = new HashSet<>();
         if (PluginManifest.SHELL_RUNTIME.equals(manifest.runtime)) {
             names.add(SCRIPT);
+        } else if (manifest.app()) {
+            names.add(CONTROL);
+            for (String target : manifest.targets) names.add(PluginManifest.hookFile(target));
         } else {
             names.add(HOOK);
             if ("monet".equals(manifest.feature())) names.add(THEME);
         }
         return names;
+    }
+
+    /** Resolves a declared package-relative file without following links out of the package. */
+    private static Path insidePackage(Path dir, String name) throws IOException {
+        Path file = dir;
+        String[] segments = name.split("/");
+        for (int i = 0; i < segments.length; i++) {
+            file = file.resolve(segments[i]);
+            if (i < segments.length - 1) requireRealDirectory(file);
+        }
+        requireRegularFile(file);
+        return file;
+    }
+
+    /** Writes one validated package entry, creating its page/ or hooks/ parent directories. */
+    private static void writeStaged(Path dir, String name, byte[] bytes) throws IOException {
+        Path file = dir;
+        String[] segments = name.split("/");
+        for (int i = 0; i < segments.length - 1; i++) {
+            file = file.resolve(segments[i]);
+            if (exists(file)) requireRealDirectory(file);
+            else Files.createDirectory(file);
+        }
+        writeNew(file.resolve(segments[segments.length - 1]), bytes);
     }
 
     private static byte[] readZipEntry(ZipInputStream zip, int limit, String label)
@@ -1057,18 +1250,12 @@ final class PluginRepository {
 
     private static final class StagedPackage {
         final PluginManifest manifest;
-        final byte[] manifestBytes;
-        final byte[] scriptBytes;
-        final byte[] hookBytes;
-        final byte[] themeBytes;
+        /** Package-relative name to bytes, including plugin.json, in archive order. */
+        final Map<String, byte[]> files;
 
-        StagedPackage(PluginManifest manifest, byte[] manifestBytes, byte[] scriptBytes,
-                byte[] hookBytes, byte[] themeBytes) {
+        StagedPackage(PluginManifest manifest, Map<String, byte[]> files) {
             this.manifest = manifest;
-            this.manifestBytes = manifestBytes;
-            this.scriptBytes = scriptBytes;
-            this.hookBytes = hookBytes;
-            this.themeBytes = themeBytes;
+            this.files = files;
         }
     }
 }

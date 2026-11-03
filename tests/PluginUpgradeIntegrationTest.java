@@ -59,6 +59,8 @@ final class PluginUpgradeIntegrationTest {
         runGroup("shell enabled rejects upgrade", PluginUpgradeIntegrationTest::shellEnabledRejected);
         runGroup("disabled shell upgrades", PluginUpgradeIntegrationTest::disabledShellUpgrades);
         runGroup("failed new status rolls back", PluginUpgradeIntegrationTest::shellStatusFailureRollsBack);
+        runGroup("app state mismatch rolls back and consumes review", PluginUpgradeIntegrationTest::appStateMismatchRollsBack);
+        runGroup("publisher rollback and removal withdraw public state", PluginUpgradeIntegrationTest::publisherTransitions);
         for (String feature : LAUNCHER_FEATURES) {
             runGroup("launcher " + feature + " upgrades without device", () ->
                     launcherUpgradeSkipsDevice(feature));
@@ -226,6 +228,90 @@ final class PluginUpgradeIntegrationTest {
                 feature + " launcher config and data bytes");
         sameSnapshot(deployedBefore, snapshot(deployedRoot),
                 feature + " launcher deployed payload bytes");
+    }
+
+    private static void appStateMismatchRollsBack() throws Exception {
+        Context context = newCase("app-status-rollback");
+        PluginRepository repository = ExternalPlugins.repository(context);
+        PluginManifest installed = repository.install(repository.stage(
+                new ByteArrayInputStream(pagePackage(1))));
+        repository.stageAppConfig(installed.id, "{\"keep\":true}");
+        repository.commitAppConfig(installed.id);
+        Map<String, byte[]> packageBefore = snapshot(repository.packageDir(installed.id).toPath());
+        Map<String, byte[]> dataBefore = snapshot(repository.dataDir(installed.id).toPath());
+        PluginRepository.Pending pending = repository.stage(new ByteArrayInputStream(pagePackage(2)));
+        FakeDevice device = new FakeDevice();
+        device.reply(0, ENABLED);
+        device.reply(0, DISABLED);
+        RootShell.setInjectedSession(device);
+        try {
+            expectIOException("app status mismatch", "启停状态与升级前不一致", () ->
+                    ExternalPlugins.importPackage(context, pending));
+        } finally { RootShell.clearInjectedSession(); }
+        PluginRepository observed = ExternalPlugins.repository(context);
+        equal(1, observed.load(installed.id).versionCode, "app state mismatch restores v1");
+        sameSnapshot(packageBefore, snapshot(observed.packageDir(installed.id).toPath()),
+                "app rollback restores all package bytes");
+        sameSnapshot(dataBefore, snapshot(observed.dataDir(installed.id).toPath()),
+                "app rollback retains configuration and data");
+        check(observed.pending(pending.token) == null, "rolled-back review cannot be reused");
+        String failure = ExternalPlugins.importFailure(context, installed.id, "");
+        check(failure.contains("启停状态与升级前不一致"), "failure is recorded before any Activity callback");
+        equal(failure, ExternalPlugins.importFailure(context, "", ""), "plugin list can read last import failure");
+        equal(failure, ExternalPlugins.importFailure(context, installed.id, pending.token), "same review keeps original failure");
+        equal("", ExternalPlugins.importFailure(context, "dev.example.other", ""), "another plugin cannot inherit the failure");
+        equal("", ExternalPlugins.importFailure(context, installed.id, "new-review"), "a different review does not show a stale failure");
+        equal(2, device.commands.size(), "only old and new status were read");
+        for (String command : device.commands) check(command.endsWith("'status'"), "no lifecycle operation retried");
+        FakeDevice retry = new FakeDevice();
+        retry.reply(0, ENABLED); retry.reply(0, ENABLED);
+        RootShell.setInjectedSession(retry);
+        try {
+            PluginRepository.Pending fresh = observed.stage(new ByteArrayInputStream(pagePackage(3)));
+            equal(3, ExternalPlugins.importPackage(context, fresh).versionCode, "explicit retry can upgrade successfully");
+        } finally { RootShell.clearInjectedSession(); }
+        equal("", ExternalPlugins.importFailure(context, installed.id, ""), "successful retry clears previous failure");
+    }
+
+    private static byte[] pagePackage(int version) throws Exception {
+        return pagePackage(version, false);
+    }
+
+    private static void publisherTransitions() throws Exception {
+        for (boolean rollback : new boolean[]{true, false}) {
+            Context context = newCase(rollback ? "publisher-rollback" : "publisher-removal");
+            PluginRepository repository = ExternalPlugins.repository(context);
+            PluginManifest old = repository.install(repository.stage(new ByteArrayInputStream(pagePackage(1, !rollback))));
+            PluginRepository.Pending pending = repository.stage(new ByteArrayInputStream(pagePackage(2, rollback)));
+            FakeDevice device = new FakeDevice();
+            device.reply(0, ENABLED); device.reply(0, rollback ? DISABLED : ENABLED); device.reply(0, "");
+            RootShell.setInjectedSession(device);
+            try {
+                if (rollback) expectIOException("publisher rollback", "启停状态", () -> ExternalPlugins.importPackage(context, pending));
+                else equal(2, ExternalPlugins.importPackage(context, pending).versionCode, "capability removal succeeds");
+            } finally { RootShell.clearInjectedSession(); }
+            equal(3, device.commands.size(), "withdraw executed exactly once");
+            String command = device.commands.get(2);
+            check(command.startsWith("settings put system 'owornate_hide_public." + old.id + "' "), "withdraw only own publisher key");
+            check(command.contains("\"state\":\"unavailable\""), "withdraw explicit unavailable");
+            equal(rollback ? 1 : 2, repository.load(old.id).versionCode, "package state correct");
+        }
+    }
+
+    private static byte[] pagePackage(int version, boolean publisher) throws Exception {
+        Path fixture = fixtureRoot.resolve("examples/page-demo");
+        JSONObject manifest = new JSONObject(new String(Files.readAllBytes(fixture.resolve("plugin.json")),
+                StandardCharsets.UTF_8));
+        manifest.put("versionCode", version);
+        manifest.put("versionName", version + ".0.0");
+        if (publisher) manifest.put("statePublisher", "hide-v1");
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(bytes)) {
+            writeEntry(zip, "plugin.json", manifest.toString().getBytes(StandardCharsets.UTF_8));
+            writeEntry(zip, "control.sh", Files.readAllBytes(fixture.resolve("control.sh")));
+            writeEntry(zip, "page/index.html", bytes("<p>page</p>"));
+        }
+        return bytes.toByteArray();
     }
 
     private static PluginRepository install(Context context, Path fixture, int version)

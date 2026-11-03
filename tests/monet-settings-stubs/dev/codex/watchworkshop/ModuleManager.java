@@ -11,6 +11,8 @@ final class ModuleManager {
 
     private ModuleManager() {}
 
+    static void prepare(Context context) {}
+
     static synchronized void reset() {
         state = enabled();
         reads = 0;

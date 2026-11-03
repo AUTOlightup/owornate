@@ -1,8 +1,14 @@
 #!/system/bin/sh
 # Shared supervisor for the manager-owned features. Launcher identity is cached by PID + starttime.
+# v5 also injects settings-hook.js and systemui-hook.js while an enabled module has the
+# corresponding payload. Those processes are checked every second; the Launcher every five.
 BASE=/data/local/tmp/watchworkshop-runtime
 SELF=$BASE/runtime-service.sh
 PKG=com.heytap.wearable.launcher
+SETTINGS_PKG=com.android.settings
+SMARK=/data/user_de/0/$SETTINGS_PKG/files/watchworkshop-settings.json
+SYSTEMUI_PKG=com.heytap.wearable.systemui
+UIMARK=/data/user_de/0/$SYSTEMUI_PKG/files/watchworkshop-systemui.json
 FEATURES='monet widgets capture'
 PIDFILE=$BASE/service.pid
 STARTFILE=$BASE/service.start
@@ -59,6 +65,43 @@ launcher() {
   case "$TARGET" in ''|*[!0-9]*) return 1;; esac
   is_launcher "$TARGET" && read_start "$TARGET"
 }
+is_settings() {
+  set -- $(cmdline "$1")
+  [ "$#" = 1 ] && [ "$1" = "$SETTINGS_PKG" ]
+}
+settings_app() {
+  set -- $(pidof "$SETTINGS_PKG" 2>/dev/null)
+  STARGET=${1:-}
+  case "$STARGET" in ''|*[!0-9]*) return 1;; esac
+  is_settings "$STARGET" && read_start "$STARGET"
+}
+is_systemui() {
+  set -- $(cmdline "$1")
+  [ "$#" = 1 ] && [ "$1" = "$SYSTEMUI_PKG" ]
+}
+systemui_app() {
+  set -- $(pidof "$SYSTEMUI_PKG" 2>/dev/null)
+  UTARGET=${1:-}
+  case "$UTARGET" in ''|*[!0-9]*) return 1;; esac
+  is_systemui "$UTARGET" && read_start "$UTARGET"
+}
+# Fixed at service start; every runtime change restarts the service.
+settings_wanted() {
+  local f
+  [ -s "$BASE/settings-hook.js" ] || return 1
+  for f in $(third_modules); do
+    [ ! -f "$BASE/modules/$f/disabled" ] && [ -f "$BASE/payloads/$f/settings.js" ] && return 0
+  done
+  return 1
+}
+systemui_wanted() {
+  local f
+  [ -s "$BASE/systemui-hook.js" ] || return 1
+  for f in $(third_modules); do
+    [ ! -f "$BASE/modules/$f/disabled" ] && [ -f "$BASE/payloads/$f/systemui.js" ] && return 0
+  done
+  return 1
+}
 service_pid() {
   local p s
   [ -r "$PIDFILE" ] || return 1
@@ -76,9 +119,13 @@ any_enabled() {
       [ -f "$BASE/payloads/$f/hook.js" ] && return 0
   done
   for f in $(third_modules); do
-    [ ! -f "$BASE/modules/$f/disabled" ] && [ -f "$BASE/payloads/$f/hook.js" ] && return 0
+    [ ! -f "$BASE/modules/$f/disabled" ] && payload_any "$f" && return 0
   done
   return 1
+}
+payload_any() {
+  [ -f "$BASE/payloads/$1/hook.js" ] || [ -f "$BASE/payloads/$1/settings.js" ] ||
+    [ -f "$BASE/payloads/$1/systemui.js" ]
 }
 ours() {
   local f value
@@ -90,9 +137,24 @@ ours() {
     grep -q '"'"$f"'":'"$value" "$MARK" || return 1
   done
   for f in $(third_modules); do
+    [ -f "$BASE/payloads/$f/hook.js" ] || continue
     value=false
     [ -f "$BASE/modules/$f/disabled" ] || value=true
     grep -Fq '"'"$f"'":'"$value" "$MARK" || return 1
+  done
+}
+ours_settings() {
+  mapped "$1" || return 1
+  [ -r "$SMARK" ] && grep -q '"version":1' "$SMARK" && grep -q '"pid":'"$1"'[,}]' "$SMARK" && grep -q '"error":""' "$SMARK"
+}
+ours_systemui() {
+  local f value
+  mapped "$1" || return 1
+  [ -r "$UIMARK" ] && grep -q '"version":1' "$UIMARK" && grep -q '"pid":'"$1"'[,}]' "$UIMARK" && grep -q '"error":""' "$UIMARK" || return 1
+  for f in $(third_modules); do
+    [ -f "$BASE/payloads/$f/systemui.js" ] || continue
+    value=false; [ -f "$BASE/modules/$f/disabled" ] || value=true
+    grep -Fq '"'"$f"'":'"$value" "$UIMARK" || return 1
   done
 }
 mapped() { grep -q frida-agent-32.so "/proc/$1/maps" 2>/dev/null; }
@@ -102,17 +164,17 @@ log() {
   printf '%s %s\n' "$(date '+%m-%d %H:%M:%S')" "$*" >>"$BASE/service.log"
 }
 inject() {
-  local p child n rc stat tail
-  p=$1
+  local p script check pre alive child n rc stat tail
+  p=$1; script=${2:-$BASE/hook.js}; check=${3:-ours}; pre=${4:-}; alive=${5:-is_launcher}
   if mapped "$p"; then
-    ours "$p" && return 0
-    log "foreign Frida agent pid=$p; refusing duplicate injection"
+    "$check" "$p" && return 0
+    log "foreign Frida agent ${pre}pid=$p; refusing duplicate injection"
     return 1
   fi
-  log "inject pid=$p"
-  "$INJECT" -p "$p" -s "$BASE/hook.js" -e >"$BASE/inject.log" 2>&1 &
+  log "inject ${pre}pid=$p"
+  "$INJECT" -p "$p" -s "$script" -e >"$BASE/${pre}inject.log" 2>&1 &
   child=$!
-  printf '%s\n' "$child" >"$BASE/inject.pid"
+  printf '%s\n' "$child" >"$BASE/${pre}inject.pid"
   n=0
   while kill -0 "$child" 2>/dev/null; do
     # A completed child may remain a zombie until wait; kill -0 alone is insufficient.
@@ -124,17 +186,65 @@ inject() {
     sleep 1
   done
   wait "$child"; rc=$?
-  rm -f "$BASE/inject.pid"
-  log "inject rc=$rc"
+  rm -f "$BASE/${pre}inject.pid"
+  log "inject ${pre}rc=$rc"
   [ "$rc" = 0 ] || return 1
   n=0
   while [ "$n" -lt 12 ]; do
-    ours "$p" && return 0
-    is_launcher "$p" || return 1
+    "$check" "$p" && return 0
+    "$alive" "$p" || return 1
     n=$((n+1)); sleep 1
   done
-  log "bridge did not initialize pid=$p"
+  log "bridge did not initialize ${pre}pid=$p"
   return 1
+}
+launcher_step() {
+  if [ -n "$armed" ] && read_start "$armed" && [ "$PROC_START" = "$stamp" ]; then
+    counter=$((counter+1))
+    [ "$counter" -lt 12 ] && return 0
+    counter=0
+    ours "$armed" && mapped "$armed" && return 0
+    armed=
+  fi
+  if launcher; then
+    armed=$TARGET; stamp=$PROC_START; counter=0
+    sleep 2
+    if is_launcher "$armed" && read_start "$armed" && [ "$PROC_START" = "$stamp" ] && inject "$armed"; then :;
+    else armed=; sleep 20; fi
+  fi
+}
+# A Settings page opened after injection is filtered from its first onResume; a cold start
+# is reached within about a second plus the injection time.
+settings_step() {
+  if [ "$sback" -gt 0 ]; then sback=$((sback-1)); return 0; fi
+  if [ -n "$sarmed" ] && read_start "$sarmed" && [ "$PROC_START" = "$sstamp" ]; then
+    scount=$((scount+1))
+    [ "$scount" -lt 60 ] && return 0
+    scount=0
+    ours_settings "$sarmed" && return 0
+  fi
+  sarmed=
+  settings_app || return 0
+  sstamp=$PROC_START
+  if inject "$STARGET" "$BASE/settings-hook.js" ours_settings settings- is_settings; then
+    sarmed=$STARGET; scount=0
+  else sback=60; fi
+}
+# SystemUI is resident; the same supervisor reinjects after its process restarts.
+systemui_step() {
+  if [ "$uback" -gt 0 ]; then uback=$((uback-1)); return 0; fi
+  if [ -n "$uarmed" ] && read_start "$uarmed" && [ "$PROC_START" = "$ustamp" ]; then
+    ucount=$((ucount+1))
+    [ "$ucount" -lt 60 ] && return 0
+    ucount=0
+    ours_systemui "$uarmed" && return 0
+  fi
+  uarmed=
+  systemui_app || return 0
+  ustamp=$PROC_START
+  if inject "$UTARGET" "$BASE/systemui-hook.js" ours_systemui systemui- is_systemui; then
+    uarmed=$UTARGET; ucount=0
+  else uback=60; fi
 }
 run() {
   local owner active armed stamp counter
@@ -150,25 +260,23 @@ run() {
   trap 'owner=""; IFS= read -r owner <"$PIDFILE"; if [ "$owner" = "$$" ]; then rm -f "$PIDFILE" "$STARTFILE"; rmdir "$LOCK"; fi; exit 0' TERM INT
   trap '' HUP
   log "service start pid=$$"
-  armed=; stamp=; counter=0
+  armed=; stamp=; counter=0; sarmed=; sstamp=; scount=0; sback=0
+  uarmed=; ustamp=; ucount=0; uback=0; tick=0; settings_on=; systemui_on=
+  settings_wanted && settings_on=1
+  systemui_wanted && systemui_on=1
   while :; do
-    any_enabled || { stop; return 0; }
-    IFS= read -r owner <"$PIDFILE" || return 1
-    [ "$owner" = "$$" ] || return 0
-    if [ -n "$armed" ] && read_start "$armed" && [ "$PROC_START" = "$stamp" ]; then
-      counter=$((counter+1))
-      if [ "$counter" -lt 12 ]; then sleep 5; continue; fi
-      counter=0
-      if ours "$armed" && mapped "$armed"; then sleep 5; continue; fi
-      armed=
+    if [ "$tick" = 0 ]; then
+      any_enabled || { stop; return 0; }
+      IFS= read -r owner <"$PIDFILE" || return 1
+      [ "$owner" = "$$" ] || return 0
+      launcher_step
     fi
-    if launcher; then
-      armed=$TARGET; stamp=$PROC_START; counter=0
-      sleep 2
-      if is_launcher "$armed" && read_start "$armed" && [ "$PROC_START" = "$stamp" ] && inject "$armed"; then :;
-      else armed=; sleep 20; fi
-    fi
-    sleep 5
+    if [ -n "$settings_on" ] || [ -n "$systemui_on" ]; then
+      [ -z "$settings_on" ] || settings_step
+      [ -z "$systemui_on" ] || systemui_step
+      tick=$((tick+1)); [ "$tick" -lt 5 ] || tick=0
+      sleep 1
+    else sleep 5; fi
   done
 }
 status() {
@@ -179,19 +287,28 @@ status() {
     printf 'launcher_pid=%s\n' "$TARGET"
     if ours "$TARGET" && mapped "$TARGET"; then echo 'runtime_live=yes'; else echo 'runtime_live=no'; fi
   else echo 'launcher_pid='; echo 'runtime_live=no'; fi
+  if settings_app; then
+    printf 'settings_pid=%s\n' "$STARGET"
+    if ours_settings "$STARGET"; then echo 'settings_live=yes'; else echo 'settings_live=no'; fi
+  else echo 'settings_pid='; echo 'settings_live=no'; fi
+  if systemui_app; then
+    printf 'systemui_pid=%s\n' "$UTARGET"
+    if ours_systemui "$UTARGET"; then echo 'systemui_live=yes'; else echo 'systemui_live=no'; fi
+  else echo 'systemui_pid='; echo 'systemui_live=no'; fi
   [ ! -r "$MARK" ] || cat "$MARK"
   printf '\n'
 }
 stop() {
   local p child
   p=$(service_pid) && kill "$p" 2>/dev/null
-  if [ -r "$BASE/inject.pid" ]; then
-    IFS= read -r child <"$BASE/inject.pid"
+  for child in inject.pid settings-inject.pid systemui-inject.pid; do
+    [ -r "$BASE/$child" ] || continue
+    IFS= read -r child <"$BASE/$child"
     case "$child" in ''|*[!0-9]*) :;; *) case "$(cmdline "$child")" in "$INJECT -p "*) kill "$child" 2>/dev/null;; esac;; esac
-  fi
+  done
   sleep 1
   # Only fixed files under this package's fixed BASE are removed.
-  rm -f "$PIDFILE" "$STARTFILE" "$BASE/inject.pid"
+  rm -f "$PIDFILE" "$STARTFILE" "$BASE/inject.pid" "$BASE/settings-inject.pid" "$BASE/systemui-inject.pid"
   rmdir "$LOCK" 2>/dev/null
   return 0
 }
@@ -203,6 +320,8 @@ case "${1:-status}" in
     any_enabled || { echo 'All features disabled'; exit 1; }
     [ -x "$INJECT" ] && [ -r "$BASE/hook.js" ] || { echo 'Runtime files missing; reinstall the package'; exit 1; }
     [ ! -f "$BASE/modules/monet" ] || [ -r "$BASE/theme.jar" ] || { echo 'Runtime files missing; reinstall the package'; exit 1; }
+    ! settings_wanted || [ -r "$BASE/settings-hook.js" ] || { echo 'Runtime files missing; reinstall the package'; exit 1; }
+    ! systemui_wanted || [ -r "$BASE/systemui-hook.js" ] || { echo 'Runtime files missing; reinstall the package'; exit 1; }
     service_pid >/dev/null && { echo 'service already running'; exit 0; }
     setsid sh "$SELF" run </dev/null >/dev/null 2>&1 &
     n=0

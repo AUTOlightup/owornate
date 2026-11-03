@@ -18,6 +18,7 @@ final class ModuleManager {
     private static final String SOURCE = Payloads.FILES + "monet";
     private static final String[] PAYLOAD = {
         "runtime-core.js", "runtime-commit.js", "runtime-service.sh",
+        "settings-core.js", "settings-commit.js", "systemui-core.js", "systemui-commit.js",
         "runtime-manage.sh", "module-manage.sh"
     };
     private static final List<String> ACTIONS = Arrays.asList(
@@ -35,6 +36,8 @@ final class ModuleManager {
     public static void prepare(Context context) throws IOException {
         synchronized (RuntimeSupport.LOCK) {
             Payloads.extract(context, "monet", PAYLOAD);
+            // The shared-environment plugin actions read the v14 hook and widget-manage.sh.
+            Payloads.extract(context, "widget-host", WidgetHostManager.PAYLOAD);
             LauncherPlugins.prepare(context);
         }
     }

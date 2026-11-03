@@ -60,6 +60,25 @@ node ./tests/launcher_keep_awake_test.js
 
 这些测试验证 Hook 调用顺序、包名过滤、128 标志、错误上报、模板创建、ZIP 文件集合和 ID 边界；不会运行真实 Android Java 或访问手表。
 
+## 创建 app-v1 页面插件
+
+需要自己设计设置界面时，选择 `-Runtime app-v1`。模板复制 [页面示例](../plugins/examples/page-demo/)：`plugin.json`、`control.sh` 和 `page/` 目录。页面通过 `/__owo/bridge.js` 的 `owo` 对象读写配置、列出应用并调用清单 `operations` 中声明的动作；启停由管理器页头负责。协议、目录规则、桥接 API 与安全边界见 [app-v1 页面插件](PLUGIN-PAGES.md)。
+
+~~~powershell
+./plugins/new-plugin.ps1 -PluginDirectory 'work/my-page-plugin' -Id 'dev.example.my-page' -Name '我的页面' -Runtime 'app-v1'
+./plugins/pack-plugin.ps1 -PluginDirectory 'work/my-page-plugin' -OutputFile 'work/my-page-plugin-1.0.0.owo'
+./plugins/test-plugin.ps1 -PackageFile 'work/my-page-plugin-1.0.0.owo' -JdkHome $JdkHome -JsonJar $JsonJar -BuildRoot 'work/page-check-v1'
+~~~
+
+页面脚本必须放在独立 `.js` 文件里，管理器的内容安全策略会拒绝内联脚本和 `onclick` 这类内联事件。页面相关的本机测试：
+
+~~~powershell
+./tests/run-plugin-pages-tests.ps1 -JdkHome $JdkHome -JsonJar $JsonJar -Bash $Bash -BuildRoot 'work/plugin-pages-test'
+node ./tests/plugin_page_bridge_test.js
+~~~
+
+app-v1 需要支持页面的新版管理器；旧版管理器导入时会明确拒绝。
+
 ## 打包并校验
 
 `pack-plugin.ps1` 的参数和包格式保持不变。输出文件也必须尚不存在；先生成包，再调用 `test-plugin.ps1`。后者每次编译并运行生产 `PluginManifest` / `PluginRepository` 解析器检查实际 `.owo`，不访问 Android SDK、ADB 或手表，也不执行插件脚本。

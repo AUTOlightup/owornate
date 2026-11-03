@@ -40,18 +40,45 @@ final class LauncherPlugins {
         }
         Set<String> present = new HashSet<>();
         for (PluginManifest manifest : repository.list()) {
-            if (!manifest.launcherExtension()) continue;
+            // app-v1 targets use the same runtime: launcher -> hook.js, settings -> settings.js,
+            // systemui -> systemui.js. A module may contain only one or two of these targets.
+            boolean app = AppHooks.handles(manifest);
+            if (!manifest.launcherExtension() && !app) continue;
             present.add(manifest.id);
             File directory = new File(source, manifest.id);
             if (Files.isSymbolicLink(directory.toPath())) throw new IOException("插件载荷目录不能是符号链接");
             if (!directory.isDirectory() && !directory.mkdirs()) throw new IOException("无法准备插件载荷");
-            writeIfChanged(new File(directory, "hook.js"), repository.payload(manifest.id, "hook.js"));
+            File hook = new File(directory, "hook.js");
+            if (app && manifest.targets.contains(PluginManifest.TARGET_LAUNCHER)) {
+                writeIfChanged(hook, repository.payload(manifest.id, PluginManifest.hookFile(PluginManifest.TARGET_LAUNCHER)));
+            } else if (app) {
+                if (Files.isSymbolicLink(hook.toPath())) throw new IOException("插件载荷不能是符号链接");
+                Files.deleteIfExists(hook.toPath());
+            } else {
+                writeIfChanged(hook, repository.payload(manifest.id, "hook.js"));
+            }
+            File settings = new File(directory, "settings.js");
+            if (app && manifest.targets.contains(PluginManifest.TARGET_SETTINGS)) {
+                writeIfChanged(settings, repository.payload(manifest.id, PluginManifest.hookFile(PluginManifest.TARGET_SETTINGS)));
+            } else {
+                if (Files.isSymbolicLink(settings.toPath())) throw new IOException("插件载荷不能是符号链接");
+                Files.deleteIfExists(settings.toPath());
+            }
+            File systemui = new File(directory, "systemui.js");
+            if (app && manifest.targets.contains(PluginManifest.TARGET_SYSTEMUI)) {
+                writeIfChanged(systemui, repository.payload(manifest.id, PluginManifest.hookFile(PluginManifest.TARGET_SYSTEMUI)));
+            } else {
+                if (Files.isSymbolicLink(systemui.toPath())) throw new IOException("插件载荷不能是符号链接");
+                Files.deleteIfExists(systemui.toPath());
+            }
         }
         File[] directories = source.listFiles();
         if (directories != null) for (File directory : directories) {
             if (!PluginManifest.isSafeId(directory.getName()) || present.contains(directory.getName())) continue;
             if (Files.isSymbolicLink(directory.toPath())) throw new IOException("插件载荷目录不能是符号链接");
             Files.deleteIfExists(new File(directory, "hook.js").toPath());
+            Files.deleteIfExists(new File(directory, "settings.js").toPath());
+            Files.deleteIfExists(new File(directory, "systemui.js").toPath());
             // Deployment payloads are separate; only remove the obsolete import staging directory.
             if (directory.isDirectory() && directory.list() != null && directory.list().length == 0) {
                 Files.deleteIfExists(directory.toPath());

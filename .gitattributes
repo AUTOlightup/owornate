@@ -3,6 +3,7 @@
 /widget-host/** -text
 /standalone/** -text
 /capture/** -text
+/plugins/** -text
 /plugins/examples/**/plugin.sh text eol=lf
 /plugins/examples/**/hook.js text eol=lf
 /plugins/launcher/**/hook.js text eol=lf
@@ -12,3 +13,11 @@
 /plugins/alipay-global/*.sh text eol=lf
 /plugins/alipay-global/*.js text eol=lf
 /plugins/alipay-global/plugin.json text eol=lf
+/plugins/examples/**/control.sh text eol=lf
+/plugins/examples/**/hooks/*.js text eol=lf
+/plugin-page/** text eol=lf
+/plugins/hide/control.sh text eol=lf
+/plugins/hide/hooks/*.js text eol=lf
+/shared-qq/systemui/*.js text eol=lf
+/shared-qq/powerguard/*.sh text eol=lf
+/tests/fixtures/watchhide-settings-hook-v13.js -text

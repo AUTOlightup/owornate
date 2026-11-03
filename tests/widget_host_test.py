@@ -343,5 +343,257 @@ with tempfile.TemporaryDirectory(prefix='widget-host-', dir=work) as scratch:
     check(actions.read_bytes() == actions_before, 'module switches never reload Launcher')
     check(sys_path().read_bytes() == whitelist_before, 'module switches never write whitelist')
 
+    # ------------------------------------------------------------------------------------------
+    # Hook v14: migration from a known v13 environment, composite hooks, app-v1 components.
+    # ------------------------------------------------------------------------------------------
+    V14_SHA = '417f6efe67882cb4a4ba82b41ac732f2ea20cb93e015ba5bde8bf794f1dc0c0c'
+    v14_source = (project / 'widget-host/WatchHide-Launcher-Hook-v14.js').read_bytes()
+    check(hashlib.sha256(v14_source).hexdigest() == V14_SHA, 'v14 matches the pinned hash')
+    check(len(v14_source) == 47953, 'v14 length matches the pinned prefix length')
+    tail = b'\n// QQ blue point v2'
+    check(v13_source[v13_source.index(tail):] == v14_source[v14_source.index(tail):],
+          'v14 keeps everything after the base block byte for byte')
+    for forbidden in (b'codex_watchhide_native', b'hiddenAppPackages', b'hiddenTiles', b'setmode',
+                      b'WatchHideSettings'):
+        check(forbidden not in v14_source, f'v14 has no {forbidden.decode()}')
+    # The retained capture block names the NFC tile class but only wraps an existing Q.g hook.
+    check(b"nfc.implementation = function" in v14_source and b"typeof previousNfc === 'function'" in v14_source
+          and b"Q').g.overload()" in v14_source and b"Q.g.overload().implementation" not in v14_source,
+          'v14 installs no Q.g hook of its own')
+    check(b'themestatus' in v14_source and b'com.example.wristai' in v14_source
+          and b'codex_qc_hide_breeno' in v14_source and b'OWCaptureTiles' in v14_source,
+          'v14 keeps theme, WristAI, Breeno and capture parts')
+    control_source = (project / 'widget-host/widget-manage.sh').read_text(encoding='utf-8')
+    check(V14_SHA in control_source, 'widget script pins v14')
+    manage_source = (project / 'standalone/runtime-manage.sh').read_text(encoding='utf-8')
+    check(V14_SHA in manage_source and 'SHARED_V14_LEN=47953' in manage_source, 'runtime manager pins v14')
+    for name, file in (('CORE_SHA', 'runtime-core.js'), ('COMMIT_SHA', 'runtime-commit.js'),
+                       ('SETTINGS_CORE_SHA', 'settings-core.js'), ('SETTINGS_COMMIT_SHA', 'settings-commit.js'),
+                       ('SYSTEMUI_CORE_SHA', 'systemui-core.js'), ('SYSTEMUI_COMMIT_SHA', 'systemui-commit.js')):
+        digest = hashlib.sha256((project / 'standalone' / file).read_bytes()).hexdigest()
+        check(f'\n{name}={digest}\n' in control_source, f'widget script pins {file} like the runtime manager')
+    check((project / 'widget-host/WatchHide-Launcher-Hook-v14.js').read_bytes()
+          == (project / 'assets/widget-host/WatchHide-Launcher-Hook-v14.js').read_bytes(), 'APK asset mirrors v14')
+
+    HIDE = 'dev.owornate.hide'
+    old_settings_hook = (project / 'tests/fixtures/watchhide-settings-hook-v13.js').read_bytes()
+    h14 = root / 'h14'
+    for directory in ('base/settings', 'base/qq', 'source', 'monet/plugins/' + HIDE, 'bin', 'proc/424242', 'proc/7000', 'system'):
+        (h14 / directory).mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(project / 'widget-host/WatchHide-Launcher-Hook-v13.js', h14 / 'source/WatchHide-Launcher-Hook-v13.js')
+    shutil.copyfile(project / 'widget-host/WatchHide-Launcher-Hook-v14.js', h14 / 'source/WatchHide-Launcher-Hook-v14.js')
+    for file in ('runtime-core.js', 'runtime-commit.js', 'settings-core.js', 'settings-commit.js',
+                 'systemui-core.js', 'systemui-commit.js'):
+        shutil.copyfile(project / 'standalone' / file, h14 / 'monet' / file)
+    shutil.copyfile(project / 'assets/monet/theme.jar', h14 / 'shared-theme.jar')
+    hide_hook = b'// hide launcher payload\nplugin.ok = 1;'
+    hide_settings = b'// hide settings payload\nplugin.settings = 1;\n'
+    (h14 / 'monet/plugins' / HIDE / 'hook.js').write_bytes(hide_hook)
+    (h14 / 'monet/plugins' / HIDE / 'settings.js').write_bytes(hide_settings)
+    (h14 / 'base/watchhide-bootstrap.sh').write_text('#!/bin/sh\necho supervisor_pid=123\n', encoding='utf-8', newline='\n')
+    (h14 / 'base/hook.js').write_bytes(v13_source)
+    (h14 / 'base/settings/hook.js').write_bytes(old_settings_hook)
+    (h14 / 'base/qq/hook.js').write_bytes(b'// qq companion, must never change\n')
+    (h14 / 'base/injected.marker').write_text('pid=424242 mode=ok at=0\n', encoding='utf-8', newline='\n')
+    for pid, package in ((424242, 'com.heytap.wearable.launcher'), (7000, 'com.android.settings')):
+        (h14 / f'proc/{pid}/cmdline').write_bytes(package.encode() + b'\0' * 24)
+    (h14 / 'pid').write_text('424242\n', encoding='utf-8', newline='\n')
+    (h14 / 'spid').write_text('7000\n', encoding='utf-8', newline='\n')
+    (h14 / 'settings-codex_watchhide_native').write_text('0\n', encoding='utf-8', newline='\n')
+    (h14 / 'settings-codex_capture_enabled').write_text('1\n', encoding='utf-8', newline='\n')
+
+    def write14(name, body):
+        path = h14 / 'bin' / name
+        path.write_text('#!/bin/sh\n' + body, encoding='utf-8', newline='\n')
+        path.chmod(0o755)
+
+    write14('id', 'echo 0\n')
+    write14('getprop', 'case "$1" in\nro.product.model) echo OW20W1;;\nro.build.display.id) echo OW20W1_11_A.92;;\nesac\n')
+    write14('pidof', 'case "$1" in\ncom.heytap.wearable.launcher) cat "$SIM_ROOT/pid";;\ncom.android.settings) cat "$SIM_ROOT/spid" 2>/dev/null;;\nesac\nexit 0\n')
+    write14('sleep', 'exit 0\n')
+    write14('chown', 'exit 0\n')
+    write14('am', 'echo "am $*" >> "$SIM_ROOT/actions"\n')
+    write14('settings', 'case "$1" in\nget) cat "$SIM_ROOT/settings-$3" 2>/dev/null || echo null;;\n'
+                        'put) printf "%s\\n" "$4" > "$SIM_ROOT/settings-$3";;\ndelete) rm -f "$SIM_ROOT/settings-$3";;\nesac\n')
+    script14 = (project / 'widget-host/widget-manage.sh').read_text(encoding='utf-8')
+    for old, new in (('BASE=/data/local/tmp/watchhide', 'BASE=./base'),
+                     ('SOURCE=/data/user/0/dev.codex.watchworkshop/files/widget-host', 'SOURCE=./source'),
+                     ('SYS=/data/system/sys_process_switch_list.xml', 'SYS=./system/sys_process_switch_list.xml'),
+                     ('MONET_SRC=/data/user/0/dev.codex.watchworkshop/files/monet', 'MONET_SRC=./monet'),
+                     ('RUNTIME_JSON=/data/user_de/0/$LAUNCHER/files/watchworkshop-runtime.json', 'RUNTIME_JSON=./runtime.json'),
+                     ('/data/local/tmp/watchface-theme/theme.jar', './shared-theme.jar'),
+                     ('/proc/', './proc/')):
+        check(old in script14, f'script keeps the device path {old}')
+        script14 = script14.replace(old, new)
+    killer14 = '''kill() {
+  echo "kill $*" >> "$SIM_ROOT/actions"
+  [ "$1" = -9 ] || return 0
+  if [ "$2" = "$(cat "$SIM_ROOT/pid")" ]; then
+    n=$(($2 + 1))
+    echo "$n" > "$SIM_ROOT/pid"
+    mkdir -p "$SIM_ROOT/proc/$n"
+    printf 'com.heytap.wearable.launcher\\0\\0\\0\\0' > "$SIM_ROOT/proc/$n/cmdline"
+    printf 'pid=%s mode=ok at=0\\n' "$n" > "$SIM_ROOT/base/injected.marker"
+    [ -f "$SIM_ROOT/no-runtime" ] && return 0
+    printf '{"version":2,"pid":%s,"error":"","monet":false,"widgets":false,"capture":false,"extensions":%s}\\n' \\
+      "$n" "$(cat "$SIM_ROOT/settings-owornate_launcher_plugins" 2>/dev/null || echo '{}')" > "$SIM_ROOT/runtime.json"
+  elif [ "$2" = "$(cat "$SIM_ROOT/spid" 2>/dev/null)" ]; then
+    rm -f "$SIM_ROOT/spid"
+  fi
+}
+'''
+    (h14 / 'control.sh').write_text('export PATH="$PWD/bin:$PATH"\nexport SIM_ROOT="$PWD"\n' + killer14 + script14,
+                                    encoding='utf-8', newline='\n')
+
+    def run14(*words, ok=True):
+        p = subprocess.run([args.bash, '--noprofile', '--norc', 'control.sh', *words],
+                           cwd=h14, capture_output=True, text=True, timeout=60)
+        check((p.returncode == 0) == ok, f'{" ".join(words)}: rc={p.returncode} out={p.stdout!r} err={p.stderr!r}')
+        return p.stdout.strip().splitlines()
+
+    def sha14(path):
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+
+    def snap14():
+        return {p.relative_to(h14).as_posix(): p.read_bytes() for p in sorted((h14 / 'base').rglob('*')) if p.is_file()}
+
+    def actions14():
+        path = h14 / 'actions'
+        return path.read_text(encoding='utf-8').splitlines() if path.exists() else []
+
+    def reloads14():
+        return sum(1 for line in actions14() if line.startswith('kill -9 4242'))
+
+    def setting14(key):
+        path = h14 / f'settings-{key}'
+        return path.read_text(encoding='utf-8').strip() if path.exists() else None
+
+    def wrapped(wrapper, plugin_id, body):
+        return (f"Java.perform(function(){{globalThis.{wrapper}.register('{plugin_id}',function(plugin){{\n").encode() \
+            + body + b'\n;\n});});\n'
+
+    core_b = (project / 'standalone/runtime-core.js').read_bytes()
+    commit_b = (project / 'standalone/runtime-commit.js').read_bytes()
+    score_b = (project / 'standalone/settings-core.js').read_bytes()
+    scommit_b = (project / 'standalone/settings-commit.js').read_bytes()
+
+    def expect_launcher(*payloads):
+        parts = [v14_source, b'\n;\n', core_b, b'\n;\n']
+        for plugin_id, body in payloads:
+            parts += [wrapped('__watchWorkshop', plugin_id, body), b'\n;\n']
+        return b''.join(parts) + commit_b
+
+    def expect_settings(*payloads):
+        parts = [score_b, b'\n;\n']
+        for plugin_id, body in payloads:
+            parts += [wrapped('__watchWorkshopSettings', plugin_id, body), b'\n;\n']
+        return b''.join(parts) + scommit_b
+
+    # A v13 environment cannot take plugin components and keeps working as before.
+    check(run14('plugin', 'kind', HIDE) == ['shared-v13'], 'v13 reports shared-v13 for plugins')
+    before = snap14()
+    check(run14('plugin', 'install', HIDE, ok=False) == ['SHARED_V13'], 'v13 refuses plugin install')
+    check(snap14() == before, 'refused install changes nothing')
+
+    # Migration preconditions: each failure leaves the environment byte for byte unchanged.
+    (h14 / 'settings-codex_watchhide_native').write_text('1\n', encoding='utf-8', newline='\n')
+    check(run14('migrate', ok=False) == ['MIGRATE_HIDDEN'], 'migration refuses while the old hide is active')
+    (h14 / 'settings-codex_watchhide_native').write_text('0\n', encoding='utf-8', newline='\n')
+    (h14 / 'base/settings/hook.js').write_bytes(old_settings_hook + b'// modified\n')
+    check(run14('migrate', ok=False) == ['MIGRATE_PRECONDITION'], 'migration refuses an unknown settings hook')
+    (h14 / 'base/settings/hook.js').write_bytes(old_settings_hook)
+    check(snap14() == before and not (h14 / 'actions').exists(), 'failed preconditions changed nothing and reloaded nothing')
+
+    qq_before = (h14 / 'base/qq/hook.js').read_bytes()
+    check(run14('migrate') == ['MIGRATED'], 'migration succeeds')
+    check((h14 / 'base/hook-before-v14.js').read_bytes() == v13_source, 'v13 hook backed up')
+    check((h14 / 'base/settings/hook-before-v14.js').read_bytes() == old_settings_hook, 'old settings hook backed up')
+    check((h14 / 'base/hook.js').read_bytes() == expect_launcher(), 'hook.js is v14 + core + commit')
+    check((h14 / 'base/settings/hook.js').read_bytes() == expect_settings(), 'settings hook is the empty composite')
+    check((h14 / 'base/owornate/composite.sha256').read_text().strip() == sha14(h14 / 'base/hook.js'), 'composite receipt')
+    check((h14 / 'base/qq/hook.js').read_bytes() == qq_before, 'QQ companion untouched')
+    check(setting14('owornate_launcher_plugins') == '{}' and setting14('owornate_settings_plugins') == '{}', 'empty masks')
+    check(setting14('codex_watchhide_native') == '0', 'old state key untouched')
+    check(actions14().count('kill -9 424242') == 1 and 'kill -9 7000' in actions14(), 'one Launcher reload and a Settings restart')
+    check(run14('migrate', ok=False) == ['MIGRATE_PRECONDITION'], 'migration cannot run twice')
+    check(run14('plugin', 'kind', HIDE) == ['shared'], 'migrated environment accepts components')
+    check(run14('runtime-kind') == ['shared'], 'still the shared runtime')
+    check(run14('status') == ['ready'], 'host ready after the migration reload')
+    check(run14('capture-status') == ['ready'], 'capture buttons stay ready on v14')
+    hook_after_migrate = (h14 / 'base/hook.js').read_bytes()
+    for action, expected in (('install', ['ready', 'unavailable']), ('capture-install', ['ready', 'unavailable']),
+                             ('update', ['ready', 'unavailable'])):
+        reloads = reloads14()
+        check(run14(action) == expected, f'v14 {action}: confirms without replacing')
+        check((h14 / 'base/hook.js').read_bytes() == hook_after_migrate and reloads14() == reloads,
+              f'v14 {action} never goes back to v13 or reloads')
+
+    # Plugin lifecycle.
+    check(run14('plugin', 'status', HIDE) == ['available'], 'not installed yet')
+    check(run14('plugin', 'fresh', HIDE) == ['stale'], 'not installed is stale')
+    check(run14('plugin', 'install', HIDE) == ['INSTALLED'], 'install')
+    check(run14('plugin', 'status', HIDE) == ['disabled'], 'installs disabled')
+    check((h14 / 'base/hook.js').read_bytes() == expect_launcher((HIDE, hide_hook)), 'composite carries the payload')
+    check((h14 / 'base/settings/hook.js').read_bytes() == expect_settings((HIDE, hide_settings)), 'settings composite carries the payload')
+    check(setting14('owornate_launcher_plugins') == '{"%s":false}' % HIDE, 'launcher mask false')
+    check(run14('plugin', 'fresh', HIDE) == ['fresh'], 'fresh after install')
+    (h14 / 'spid').write_text('7100\n', encoding='utf-8', newline='\n')
+    (h14 / 'proc/7100').mkdir(exist_ok=True)
+    (h14 / 'proc/7100/cmdline').write_bytes(b'com.android.settings' + b'\0' * 24)
+    check(run14('plugin', 'enable', HIDE) == ['ENABLED'], 'enable')
+    check(setting14('owornate_launcher_plugins') == '{"%s":true}' % HIDE, 'launcher mask true')
+    check(setting14('owornate_settings_plugins') == '{"%s":true}' % HIDE, 'settings mask true')
+    check('kill -9 7100' in actions14(), 'Settings restarted when its mask changed')
+    check(run14('plugin', 'status', HIDE) == ['ready'], 'ready after the reload')
+    check(run14('status') == ['ready'], 'host still ready with a plugin')
+    reloads = reloads14()
+    hook_enabled = (h14 / 'base/hook.js').read_bytes()
+    check(run14('plugin', 'update', HIDE) == ['UPDATED'], 'update with identical payload')
+    check(reloads14() == reloads and (h14 / 'base/hook.js').read_bytes() == hook_enabled,
+          'identical update neither reloads nor rewrites the hook')
+    check(run14('status') == ['ready'], 'identical update keeps the host ready')
+    new_hook = hide_hook + b'\n// v2'
+    (h14 / 'monet/plugins' / HIDE / 'hook.js').write_bytes(new_hook)
+    check(run14('plugin', 'fresh', HIDE) == ['stale'], 'changed source is stale')
+    check(run14('plugin', 'update', HIDE) == ['UPDATED'], 'update with a new payload')
+    check((h14 / 'base/hook.js').read_bytes() == expect_launcher((HIDE, new_hook)), 'new payload deployed')
+    check(reloads14() == reloads + 1 and run14('plugin', 'status', HIDE) == ['ready'], 'one more reload, ready again')
+    check(run14('plugin', 'disable', HIDE) == ['DISABLED_OR_REMOVED'], 'disable')
+    check(run14('plugin', 'status', HIDE) == ['disabled'], 'disabled')
+    check(setting14('owornate_launcher_plugins') == '{"%s":false}' % HIDE, 'mask follows disable')
+    check(run14('plugin', 'enable', HIDE) == ['ENABLED'], 're-enable')
+
+    # A Launcher that does not confirm the runtime marker is never reported as started.
+    (h14 / 'no-runtime').write_text('1', encoding='utf-8')
+    (h14 / 'runtime.json').unlink()
+    check(run14('plugin', 'disable', HIDE) == ['DISABLED_OR_REMOVED'], 'disable does not need the runtime marker')
+    check(run14('plugin', 'enable', HIDE, ok=False) == ['START_UNCONFIRMED'], 'missing runtime marker fails the enable')
+    check(run14('plugin', 'status', HIDE) == ['installed'], 'a file-level enable without a live runtime is only installed')
+    (h14 / 'no-runtime').unlink()
+    check(run14('plugin', 'disable', HIDE) == ['DISABLED_OR_REMOVED'] and run14('plugin', 'enable', HIDE) == ['ENABLED'],
+          'recovers once the Launcher starts normally')
+    check(run14('plugin', 'status', HIDE) == ['ready'], 'ready again')
+
+    # Missing or invalid sources are refused before anything is written.
+    check(run14('plugin', 'install', 'dev.example.other', ok=False) == ['PLUGIN_REQUIRED:dev.example.other'], 'missing source refused')
+    check(run14('plugin', 'install', 'Bad.ID', ok=False) == ['INVALID_FEATURE'], 'bad id refused')
+    check(run14('plugin', 'install', 'dev.owornate.monet', ok=False) == ['INVALID_FEATURE'], 'official id refused')
+
+    check(run14('plugin', 'disable', HIDE) == ['DISABLED_OR_REMOVED'], 'disable before removal')
+    check(run14('plugin', 'uninstall', HIDE) == ['DISABLED_OR_REMOVED'], 'uninstall')
+    check((h14 / 'base/hook.js').read_bytes() == expect_launcher(), 'composite back to empty')
+    check((h14 / 'base/settings/hook.js').read_bytes() == expect_settings(), 'settings composite back to empty')
+    check(run14('plugin', 'status', HIDE) == ['available'] and setting14('owornate_launcher_plugins') == '{}', 'removed')
+    check(not (h14 / 'base/owornate/payloads' / HIDE).exists(), 'payload files removed')
+
+    # Rollback restores the exact old files and removes every v14 trace.
+    check(run14('rollback-v13') == ['ROLLED_BACK'], 'rollback')
+    check((h14 / 'base/hook.js').read_bytes() == v13_source, 'v13 restored byte for byte')
+    check((h14 / 'base/settings/hook.js').read_bytes() == old_settings_hook, 'old settings hook restored')
+    check(not (h14 / 'base/owornate').exists(), 'owornate state removed')
+    check(setting14('owornate_launcher_plugins') is None and setting14('owornate_settings_plugins') is None, 'masks removed')
+    check((h14 / 'base/qq/hook.js').read_bytes() == qq_before, 'QQ companion untouched by rollback')
+    check(run14('plugin', 'kind', HIDE) == ['shared-v13'], 'v13 again after rollback')
+
     print(f'Widget host: {count}/{count} checks passed (simulated Android)')
 

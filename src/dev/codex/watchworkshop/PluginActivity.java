@@ -30,6 +30,7 @@ public final class PluginActivity extends WatchActivity implements ModuleManagem
     private Map<String, String> config = new LinkedHashMap<>();
     private String selected = "", pendingToken = "", setting = "";
     private String error = "", operationError = "", notice = "";
+    private String importError = "";
     private boolean busy, confirmed, showDownloads;
     private boolean managementOnly, returnToCaller;
     private boolean descriptionExpanded, managementExpanded, technicalExpanded;
@@ -39,6 +40,10 @@ public final class PluginActivity extends WatchActivity implements ModuleManagem
 
     private boolean launcher() { return manifest != null && manifest.runtime.equals("launcher-v1"); }
     private boolean nativeFeature() { return launcher() && !manifest.launcherExtension(); }
+    /** app-v1 settings live in its own page; this activity only shows package management. */
+    private boolean pagePlugin() { return manifest != null && manifest.app(); }
+    /** Plugins whose single settings entry is elsewhere; this page must not add a second one. */
+    private boolean packageOnly() { return nativeFeature() || pagePlugin(); }
     private boolean canConfigure() { return !busy && confirmed; }
 
     static Intent managementIntent(Context context, String id) {
@@ -46,8 +51,9 @@ public final class PluginActivity extends WatchActivity implements ModuleManagem
                 .putExtra("managementOnly", true);
     }
 
-    /** 已有完整原生设置的插件只有一个功能入口；其余继续使用声明式页面。 */
+    /** 已有完整原生设置或包内页面的插件只有一个功能入口；其余继续使用声明式页面。 */
     static Intent settingsIntent(Context context, PluginManifest plugin) {
+        if (plugin.app()) return PluginPageActivity.intent(context, plugin.id);
         if (PluginManifest.LAUNCHER_RUNTIME.equals(plugin.runtime) && !plugin.launcherExtension()) {
             if ("capture".equals(plugin.feature())) return new Intent(context, CaptureSetupActivity.class);
             return new Intent(context, MainActivity.class).putExtra("pluginFeature", plugin.feature());
@@ -113,9 +119,11 @@ public final class PluginActivity extends WatchActivity implements ModuleManagem
         busy = true;
         configurationLoaded = false;
         render();
+        android.content.Context app = getApplicationContext();
         inBackground(DeviceQueues.GENERAL, () -> {
             Loaded result = new Loaded();
             result.plugins = repository.list();
+            result.importError = ExternalPlugins.importFailure(app, selected, pendingToken);
             if (!pendingToken.isEmpty()) {
                 try { result.pending = repository.pending(pendingToken); }
                 catch (RuntimeException missing) { result.pendingError = message(missing); }
@@ -140,7 +148,8 @@ public final class PluginActivity extends WatchActivity implements ModuleManagem
             pending = result.pending;
             if (pending == null) pendingToken = "";
             manifest = result.manifest;
-            if (nativeFeature() && !managementOnly && pending == null) {
+            importError = result.importError;
+            if (packageOnly() && !managementOnly && pending == null && importError.isEmpty()) {
                 startActivity(settingsIntent(this, manifest));
                 finish();
                 return;
@@ -161,6 +170,7 @@ public final class PluginActivity extends WatchActivity implements ModuleManagem
         PluginManifest manifest;
         Map<String, String> config;
         String pendingError = "";
+        String importError = "";
     }
 
     private void pick() {
@@ -188,6 +198,7 @@ public final class PluginActivity extends WatchActivity implements ModuleManagem
         if (busy) return;
         busy = true;
         error = "";
+        importError = "";
         notice = "";
         render();
         inBackground(DeviceQueues.GENERAL, () -> {
@@ -208,11 +219,12 @@ public final class PluginActivity extends WatchActivity implements ModuleManagem
         PluginRepository.Pending accepted = pending;
         busy = true;
         error = "";
+        importError = "";
         render();
         android.content.Context app = getApplicationContext();
         inBackground(DeviceQueues.GENERAL, () -> ExternalPlugins.importPackage(app, accepted), (installed, problem) -> {
+            if (problem != null) { failedImport(accepted, problem); return; }
             busy = false;
-            if (problem != null) { error = message(problem); render(); return; }
             pending = null;
             pendingToken = "";
             resetDetailSections();
@@ -223,6 +235,13 @@ public final class PluginActivity extends WatchActivity implements ModuleManagem
                     : "插件包已保存，配置与数据保留。启用前请检查设置。";
             confirmed = false;
             enabled = null;
+            if (pagePlugin()) {
+                android.widget.Toast.makeText(this, notice, android.widget.Toast.LENGTH_LONG).show();
+                // An upgrade started from the page returns to it; the page reloads the new package.
+                if (!returnToCaller) startActivity(settingsIntent(this, installed));
+                finish();
+                return;
+            }
             if (nativeFeature()) {
                 android.widget.Toast.makeText(this, notice, android.widget.Toast.LENGTH_LONG).show();
                 Intent destination = settingsIntent(this, installed);
@@ -240,6 +259,21 @@ public final class PluginActivity extends WatchActivity implements ModuleManagem
                 return;
             }
             load();
+        });
+    }
+
+    private void failedImport(PluginRepository.Pending accepted, Exception failure) {
+        // A failed verifier rolls the old package back and consumes the candidate. A
+        // preflight rejection leaves it staged. Re-read before rendering either state.
+        inBackground(DeviceQueues.GENERAL, () -> repository.pending(accepted.token), (remaining, problem) -> {
+            busy = false;
+            pending = remaining;
+            pendingToken = remaining == null ? "" : remaining.token;
+            error = "";
+            importError = message(failure);
+            if (problem != null) importError += "\n" + message(problem);
+            notice = remaining == null ? "请重新选择插件包后重试。" : "";
+            render();
         });
     }
 
@@ -375,6 +409,7 @@ public final class PluginActivity extends WatchActivity implements ModuleManagem
         operationError = "";
         render();
         android.content.Context app = getApplicationContext();
+        boolean page = pagePlugin();
         inBackground(DeviceQueues.GENERAL, () -> ExternalPlugins.run(app, id, action, next), (state, problem) -> {
             busy = false;
             confirmed = problem == null;
@@ -384,6 +419,13 @@ public final class PluginActivity extends WatchActivity implements ModuleManagem
                 if (action.equals("status")) error = message(problem);
                 else operationError = message(problem);
             } else if (action.equals("uninstall")) {
+                if (page) {
+                    PluginPageActivity.forgetStorage(id);
+                    android.widget.Toast.makeText(this, "插件已卸载，配置与数据保留。",
+                            android.widget.Toast.LENGTH_LONG).show();
+                    // The page this was opened from closes itself once its package is gone.
+                    if (returnToCaller) { finish(); return; }
+                }
                 selected = "";
                 manifest = null;
                 notice = "插件已卸载，配置与数据保留。";
@@ -402,8 +444,9 @@ public final class PluginActivity extends WatchActivity implements ModuleManagem
                 : manifest == null ? "plugin-list" : "plugin:" + manifest.id + ":" + setting;
         rebuild(page, () -> {
             if (manifest != null && pending == null && !showDownloads && setting.isEmpty()) {
-                if (nativeFeature()) {
+                if (packageOnly()) {
                     ui.header("管理与更新", false, this::onBackPressed, null);
+                    if (!importError.isEmpty()) ui.note("插件导入失败：" + importError, "warning");
                     ui.caption(manifest.name);
                     ModuleManagementUi.status(ui, this);
                     ui.value("插件包版本", manifest.versionName);
@@ -414,6 +457,7 @@ public final class PluginActivity extends WatchActivity implements ModuleManagem
                     return;
                 }
                 ModuleManagementUi.header(ui, this::onBackPressed, this);
+                if (!importError.isEmpty()) ui.note("插件导入失败：" + importError, "warning");
                 ModuleManagementUi.status(ui, this);
                 if (manifest.restoreOnBoot && !Boolean.TRUE.equals(enabled)) {
                     String restoreError = PluginBootJob.failure(this, manifest.id);
@@ -438,6 +482,7 @@ public final class PluginActivity extends WatchActivity implements ModuleManagem
             ui.header(pending != null ? "确认导入" : showDownloads ? "下载目录" : settingTitle(),
                     false, this::onBackPressed, null);
             if (!error.isEmpty()) ui.note(error, "warning");
+            if (!importError.isEmpty()) ui.note("插件导入失败：" + importError, "warning");
             if (!notice.isEmpty()) ui.note(notice);
             if (busy) ui.note("正在处理，请稍候…");
             if (pending != null) {
@@ -454,6 +499,8 @@ public final class PluginActivity extends WatchActivity implements ModuleManagem
                     ui.value("当前版本", previous.versionName);
                     ui.note(pending.manifest.runtime.equals("launcher-v1")
                             ? "升级导入包，保留配置和已部署组件；安装后可另行更新组件。"
+                            : pending.manifest.app()
+                            ? "可在启用状态下升级。保留配置、数据和启停状态；新版读到的状态与升级前不一致时恢复原包。"
                             : "先停用此插件再升级。保留配置和数据；包校验或新版状态检查失败时恢复原包。");
                 }
                 if (!upgradeProblem.isEmpty()) ui.note(upgradeProblem, "warning");
@@ -461,6 +508,10 @@ public final class PluginActivity extends WatchActivity implements ModuleManagem
                 if (!pending.manifest.updateUrl.isEmpty()) ui.value("更新源", pending.manifest.updateUrl);
                 ui.note(pending.manifest.runtime.equals("launcher-v1")
                         ? "此插件会在 Launcher 中运行代码，并可使用 root 部署。只导入你信任的代码；导入后仍需安装到自有运行环境，不能直接替换共享组件。"
+                        : pending.manifest.app()
+                        ? "本地插件未经官方审核。导入后，它的脚本可使用 root，能够修改系统及应用数据；网页设置页只能调用它声明的操作。"
+                                + (pending.manifest.targets.isEmpty() ? "" : "它还包含会在系统界面进程中运行的组件。")
+                                + "仅导入你信任的作者或自己编写的插件。"
                         : "本地插件未经官方审核。导入后，它的状态读取和管理脚本均可使用 root，能够修改系统及应用数据。仅导入你信任的作者或自己编写的插件。", "warning");
                 ui.button(previous == null ? "信任并导入" : "信任并升级", true,
                         !busy && upgradeProblem.isEmpty(), this::acceptImport);
@@ -486,6 +537,10 @@ public final class PluginActivity extends WatchActivity implements ModuleManagem
             } else {
                 for (PluginManifest item : plugins) ui.row(item.name, item.versionName, "layers", () -> {
                     if (busy) return;
+                    if (item.app()) {
+                        startActivity(settingsIntent(this, item));
+                        return;
+                    }
                     if (PluginManifest.LAUNCHER_RUNTIME.equals(item.runtime) && !item.launcherExtension()) {
                         startActivity(settingsIntent(this, item).putExtra("returnToPluginList", true));
                         return;
@@ -529,6 +584,14 @@ public final class PluginActivity extends WatchActivity implements ModuleManagem
         ui.value("运行方式", manifest.runtime);
         ui.value("版本代码", String.valueOf(manifest.versionCode));
         if (manifest.restoreOnBoot) ui.caption("开启后记住状态，重启自动恢复；手动停用后不再恢复。");
+        if (pagePlugin()) {
+            ui.value("页面入口", manifest.pageEntry);
+            ui.value("页面可调用的操作", manifest.operations.isEmpty() ? "无"
+                    : android.text.TextUtils.join("、", manifest.operations));
+            if (!manifest.targets.isEmpty()) {
+                ui.value("驻留组件", android.text.TextUtils.join("、", manifest.targets));
+            }
+        }
         if (!manifest.updateUrl.isEmpty()) ui.value("更新源", manifest.updateUrl);
         if (launcher()) ui.caption("在 Launcher 内运行，启停与部署由管理器处理。");
         if (launcherState != null && !launcherState.limitation().isEmpty()) {

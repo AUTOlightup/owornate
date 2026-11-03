@@ -169,10 +169,14 @@ public final class MainActivity extends WatchActivity {
         startActivity(new android.content.Intent(this, PluginActivity.class).putExtra("pluginId", id));
     }
 
-    /** 官方功能导入包进入对应 native 设置；shell 和第三方 launcher 插件仍走插件详情。 */
+    /** 官方功能导入包进入对应 native 设置，页面插件进入包内页面；其余插件仍走插件详情。 */
     private void openPlugin(PluginManifest plugin) {
         if (plugin == null) {
             openPlugin("");
+            return;
+        }
+        if (plugin.app()) {
+            startActivity(PluginPageActivity.intent(this, plugin.id));
             return;
         }
         if (openFeatureSettings(plugin.feature())) return;

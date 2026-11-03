@@ -102,6 +102,32 @@ $monetPackage = Join-Path $BuildRoot 'official-monet.owo'
 $monetNames = (Get-ZipNames $monetPackage) -join ','
 if ($monetNames -ne 'hook.js,plugin.json,theme.jar') { throw "official Monet files wrong: $monetNames" }
 
+# Exercise the release caller: hide must ship alongside the three existing packages.
+$shipped = Join-Path $BuildRoot 'shipped'
+& (Join-Path $tools 'pack-launcher-plugins.ps1') -OutputDirectory $shipped
+$shippedFiles = @(Get-ChildItem -LiteralPath $shipped -Filter '*.owo' -File)
+if ($shippedFiles.Count -ne 4) { throw 'Release must include monet, widgets, capture and hide' }
+$hideManifest = Get-Content -LiteralPath (Join-Path $tools 'hide/plugin.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$hideFile = Join-Path $shipped ('hide-' + $hideManifest.versionName + '.owo')
+$hideNames = (Get-ZipNames $hideFile) -join ','
+if ($hideNames -ne 'control.sh,hooks/launcher.js,hooks/settings.js,page/app.js,page/index.html,page/style.css,plugin.json') {
+    throw "hide package files wrong: $hideNames"
+}
+$catalogFile = Join-Path $BuildRoot 'shipped-updates.json'
+& (Join-Path $tools 'make-update-catalog.ps1') -PluginsOnly -Repository 'example/plugins' -Tag 'release-test' -PluginPackageDirectory $shipped -OutputFile $catalogFile
+$catalog = Get-Content -LiteralPath $catalogFile -Raw -Encoding UTF8 | ConvertFrom-Json
+$ids = @($catalog.releases | ForEach-Object { $_.id } | Sort-Object)
+if (($ids -join ',') -ne 'dev.owornate.capture,dev.owornate.hide,dev.owornate.monet,dev.owornate.widgets') {
+    throw 'Shipped plugin catalog is incomplete'
+}
+$hideEntry = @($catalog.releases | Where-Object { $_.id -eq $hideManifest.id })
+if ($hideEntry.Count -ne 1 -or $hideEntry[0].versionCode -ne $hideManifest.versionCode -or
+        $hideEntry[0].sha256 -ne (Get-FileHash -LiteralPath $hideFile -Algorithm SHA256).Hash.ToLowerInvariant() -or
+        $hideEntry[0].url -ne ('https://github.com/example/plugins/releases/download/release-test/' + [IO.Path]::GetFileName($hideFile))) {
+    throw 'Hide catalog version, digest or URL does not match the shipped package'
+}
+Write-Output 'PASS shipped plugins and hide update catalog'
+
 Expect-Failure 'reserved launcher id' {
     & (Join-Path $tools 'new-plugin.ps1') -PluginDirectory (Join-Path $BuildRoot 'reserved') -Id 'dev.owornate.monet' -Name 'Reserved' -Runtime 'launcher-v1'
 }

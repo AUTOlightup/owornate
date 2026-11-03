@@ -65,6 +65,11 @@ CODE24_SERVICE = b'#!/bin/sh\n# known code24 v2 service\nexit 0\n'
 V3_CORE = b'fixture released v3 public runtime core\n'
 V3_COMMIT = b'fixture released v3 public runtime commit\n'
 V3_SERVICE = b'#!/bin/sh\n# fixture released v3 service\nexit 0\n'
+V4_SERVICE = b'#!/bin/sh\n# fixture released v4 service\nexit 0\n'
+SETTINGS_CORE = b'fixture public settings core\n'
+SETTINGS_COMMIT = b'fixture public settings commit\n'
+SYSTEMUI_CORE = b'fixture public systemui core\n'
+SYSTEMUI_COMMIT = b'fixture public systemui commit\n'
 KNOWN_SHARED = b'fixture known shared v13\n'
 PLUGIN = {
     # Deliberately no trailing newline: the stage boundary must supply `\n;\n`.
@@ -284,6 +289,10 @@ esac
     def write_payloads(self):
         (self.source / 'runtime-core.js').write_bytes(CORE)
         (self.source / 'runtime-commit.js').write_bytes(COMMIT)
+        (self.source / 'settings-core.js').write_bytes(SETTINGS_CORE)
+        (self.source / 'settings-commit.js').write_bytes(SETTINGS_COMMIT)
+        (self.source / 'systemui-core.js').write_bytes(SYSTEMUI_CORE)
+        (self.source / 'systemui-commit.js').write_bytes(SYSTEMUI_COMMIT)
         (self.source / 'runtime-service.sh').write_text(
             self.service_stub(), encoding='utf-8', newline='\n')
         for feature, body in PLUGIN.items():
@@ -307,6 +316,11 @@ esac
         text = manager_source
         text = replace_assignment(text, 'CORE_SHA', sha(CORE))
         text = replace_assignment(text, 'COMMIT_SHA', sha(COMMIT))
+        text = replace_assignment(text, 'SETTINGS_CORE_SHA', sha(SETTINGS_CORE))
+        text = replace_assignment(text, 'SETTINGS_COMMIT_SHA', sha(SETTINGS_COMMIT))
+        text = replace_assignment(text, 'SYSTEMUI_CORE_SHA', sha(SYSTEMUI_CORE))
+        text = replace_assignment(text, 'SYSTEMUI_COMMIT_SHA', sha(SYSTEMUI_COMMIT))
+        text = replace_assignment(text, 'V4_SERVICE_SHA', sha(V4_SERVICE))
         text = replace_assignment(
             text, 'SERVICE_SHA', sha((self.source / 'runtime-service.sh').read_bytes()))
         text = replace_assignment(text, 'OLD_THEME_SHA', sha(OLD_THEME))
@@ -693,8 +707,8 @@ with tempfile.TemporaryDirectory(prefix='runtime-lifecycle-', dir=work) as scrat
                 case.install(feature)
                 check(case.installed_features() == tuple(f for f in FEATURES if f in completed + [feature]),
                       f'order {order}: only imported payloads stored after {feature}')
-                check((case.base / 'runtime-version').read_text().strip() == '4',
-                      f'order {order}: first import publishes v4')
+                check((case.base / 'runtime-version').read_text().strip() == '5',
+                      f'order {order}: first import publishes v5')
                 case.enable(feature)
                 completed.append(feature)
                 current_state = 'installed' if feature == 'monet' else 'ready'
@@ -789,7 +803,8 @@ with tempfile.TemporaryDirectory(prefix='runtime-lifecycle-', dir=work) as scrat
         isolation.uninstall('monet')
         check(isolation.installed_features() == (), 'last no-source uninstall removes all payloads')
         check(all(not (isolation.base / name).exists() for name in
-                  ('hook.js', 'theme.jar', 'runtime-core.js', 'runtime-commit.js',
+                  ('hook.js', 'theme.jar', 'runtime-core.js', 'runtime-commit.js', 'settings-core.js', 'settings-commit.js',
+                   'systemui-core.js', 'systemui-commit.js',
                    'runtime-service.sh', 'runtime-version', 'hook.sha256', 'payloads')),
               'last removal deletes runtime payloads only')
         check((isolation.base / 'manager-ready').exists()
@@ -998,8 +1013,8 @@ with tempfile.TemporaryDirectory(prefix='runtime-lifecycle-', dir=work) as scrat
                 check(lines == ['own'], 'released v2 remains owned while marked version 2')
                 lines, _ = previous.manager('update', updater)
                 check(lines == ['UPDATED'], f'{updater} v2 migration output: {lines}')
-                check((previous.base / 'runtime-version').read_text().strip() == '4',
-                      'migration publishes runtime-version=4')
+                check((previous.base / 'runtime-version').read_text().strip() == '5',
+                      'migration publishes runtime-version=5')
                 check(previous.installed_features() == FEATURES,
                       'migration imports every previously installed feature')
                 for feature, expected in choices.items():
@@ -1232,7 +1247,8 @@ with tempfile.TemporaryDirectory(prefix='runtime-lifecycle-', dir=work) as scrat
             check(lines == ['DISABLED_OR_REMOVED'], f'uninstall {plugin_id}')
         check(multi.installed_ids() == (), 'third-party uninstall removes every selected payload')
         check(not any((multi.base / name).exists() for name in
-                      ('hook.js', 'runtime-version', 'runtime-core.js', 'runtime-commit.js',
+                      ('hook.js', 'runtime-version', 'runtime-core.js', 'runtime-commit.js', 'settings-core.js', 'settings-commit.js',
+                       'systemui-core.js', 'systemui-commit.js',
                        'runtime-service.sh', 'hook.sha256', 'payloads')),
               'last third-party removal clears runtime payloads')
         check((multi.base / 'manager-ready').exists() and
@@ -1311,8 +1327,8 @@ with tempfile.TemporaryDirectory(prefix='runtime-lifecycle-', dir=work) as scrat
         v3.remove_plugins()
         lines, _ = v3.manager('disable', 'monet')
         check(lines == ['DISABLED_OR_REMOVED'], 'first v3 mutation migrates to v4')
-        check((v3.base / 'runtime-version').read_text().strip() == '4',
-              'v3 migration publishes runtime-version=4')
+        check((v3.base / 'runtime-version').read_text().strip() == '5',
+              'v3 migration publishes runtime-version=5')
         check(v3.installed_features() == FEATURES, 'v3 migration keeps all deployed features')
         check(not v3.feature_enabled('monet') and not v3.feature_enabled('widgets') and
               v3.feature_enabled('capture'), 'v3 migration keeps each disable choice')

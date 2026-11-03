@@ -7,19 +7,34 @@ param(
     [string]$Id,
     [Parameter(Mandatory = $true)]
     [string]$Name,
-    [ValidateSet('shell-v1', 'launcher-v1')]
+    [ValidateSet('shell-v1', 'launcher-v1', 'app-v1')]
     [string]$Runtime = 'shell-v1',
+    [ValidateSet('launcher', 'settings', 'systemui')]
+    [string[]]$Targets = @(),
     [string]$UpdateUrl
 )
 
 $ErrorActionPreference = 'Stop'
+if ($Runtime -ne 'app-v1' -and $Targets.Count -gt 0) {
+    throw 'Targets 仅用于 app-v1'
+}
+if ($Targets.Count -gt 3 -or @($Targets | Select-Object -Unique).Count -ne $Targets.Count) {
+    throw 'Targets 最多 3 项且不能重复'
+}
 
 $target = [IO.Path]::GetFullPath($PluginDirectory)
 if (Test-Path -LiteralPath $target) {
     throw "目标目录已存在: $target"
 }
 
+$runtimeDirectories = @()
 switch ($Runtime) {
+    'app-v1' {
+        $template = Join-Path $PSScriptRoot 'examples/page-demo'
+        $runtimeFiles = @('plugin.json', 'control.sh')
+        $runtimeDirectories = @('page')
+        $description = '页面示例：包内离线页面、页面配置、应用列表和声明式操作。请修改 page/ 中的页面、plugin.json 的 operations 与 control.sh；页面只能调用声明过的操作，启停仍由管理器页头完成。'
+    }
     'shell-v1' {
         $template = Join-Path $PSScriptRoot 'examples/screen-timeout'
         $runtimeFiles = @('plugin.json', 'plugin.sh')
@@ -72,6 +87,10 @@ try {
         Copy-Item -LiteralPath (Join-Path $template $fileName) -Destination $target
         $createdFiles.Add($fileName)
     }
+    foreach ($directoryName in $runtimeDirectories) {
+        Copy-Item -LiteralPath (Join-Path $template $directoryName) -Destination $target -Recurse
+        $createdFiles.Add($directoryName)
+    }
 
     $manifestPath = Join-Path $target 'plugin.json'
     $manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -81,9 +100,21 @@ try {
     $manifest.description = $description
     $manifest.versionName = '1.0.0'
     $manifest.versionCode = 1
-    if ($Runtime -eq 'launcher-v1') {
+    if ($Runtime -eq 'launcher-v1' -or $Runtime -eq 'app-v1') {
         $manifest.settings = @()
         $manifest.PSObject.Properties.Remove('nativeSettings')
+    }
+    if ($Runtime -eq 'app-v1' -and $Targets.Count -gt 0) {
+        $manifest | Add-Member -NotePropertyName targets -NotePropertyValue @($Targets) -Force
+        $hookDirectory = Join-Path $target 'hooks'
+        New-Item -ItemType Directory -Path $hookDirectory | Out-Null
+        $createdFiles.Add('hooks')
+        foreach ($declared in $Targets) {
+            $hookFile = Join-Path $hookDirectory ($declared + '.js')
+            $hookBody = "// Generated $declared app-v1 Hook. This file is the factory body; plugin is {id,context,report}.`n" +
+                "// Keep initialization idempotent and report only operational failures through plugin.report(error).`n"
+            [IO.File]::WriteAllText($hookFile, $hookBody, (New-Object Text.UTF8Encoding($false)))
+        }
     }
     if ($hasUpdateUrl) {
         if ($manifest.PSObject.Properties['updateUrl']) {
@@ -112,6 +143,13 @@ try {
             throw "$fileName 必须使用 LF 换行"
         }
     }
+    if ($Targets.Count -gt 0) {
+        foreach ($declared in $Targets) {
+            $relative = "hooks/$declared.js"
+            $bytes = [IO.File]::ReadAllBytes((Join-Path $target $relative.Replace('/', '\')))
+            if ($bytes -contains 13) { throw "$relative 必须使用 LF 换行" }
+        }
+    }
 
     Write-Output $target
 }
@@ -120,6 +158,9 @@ catch {
         $file = Join-Path $target $fileName
         if (Test-Path -LiteralPath $file -PathType Leaf) {
             Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
+        }
+        elseif (($runtimeDirectories -contains $fileName -or $fileName -eq 'hooks') -and (Test-Path -LiteralPath $file -PathType Container)) {
+            Remove-Item -LiteralPath $file -Recurse -Force -ErrorAction SilentlyContinue
         }
     }
     if ($created -and (Test-Path -LiteralPath $target -PathType Container) -and

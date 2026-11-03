@@ -1,0 +1,132 @@
+/* OWOrnate app-v1 optional base style, served at /__owo/base.css.
+   Same palette as the manager's native pages; 1 CSS px = 1dp on the 201x238dp screen.
+   Pages may ignore this file or override any rule. */
+:root {
+  --ow-bg: #000000;
+  --ow-surface: #15181c;
+  --ow-soft: #20252b;
+  --ow-outline: #2b3037;
+  --ow-fg: #f4f1eb;
+  --ow-muted: #adb2ba;
+  --ow-weak: #838a95;
+  --ow-accent: #f1c779;
+  --ow-accent-surface: #2b251a;
+  --ow-on-accent: #241c0e;
+  --ow-select-ring: #75603b;
+  --ow-success: #9bd9bb;
+  --ow-success-bg: #17251e;
+  --ow-warning: #edc77f;
+  --ow-warning-bg: #282218;
+  --ow-danger: #ff9991;
+  --ow-danger-bg: #2c1b1d;
+  --ow-hit: 44px;
+  --ow-gap: 6px;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+html, body {
+  margin: 0;
+  background: var(--ow-bg);
+  color: var(--ow-fg);
+  font-family: sans-serif;
+  font-size: 13px;
+  line-height: 1.4;
+  -webkit-text-size-adjust: none;
+}
+
+body { padding: 4px 8px 24px; }
+
+h1, h2, h3 { margin: 4px 4px 6px; font-weight: 500; line-height: 1.25; }
+h1 { font-size: 17px; }
+h2 { font-size: 15px; }
+h3, .ow-section { font-size: 11px; color: var(--ow-muted); margin: 10px 5px 4px; }
+
+p, .ow-caption { margin: 2px 5px 6px; color: var(--ow-muted); font-size: 11px; line-height: 1.35; }
+
+.ow-stack > * + * { margin-top: var(--ow-gap); }
+
+.ow-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 48px;
+  padding: 7px 10px;
+  margin: 0 0 var(--ow-gap);
+  border: 0.5px solid var(--ow-outline);
+  border-radius: 17px;
+  background: var(--ow-surface);
+  color: var(--ow-fg);
+  font: inherit;
+  text-align: left;
+}
+.ow-row:active { background: var(--ow-soft); }
+.ow-row[aria-checked="true"], .ow-row.selected {
+  background: var(--ow-accent-surface);
+  border-color: var(--ow-select-ring);
+}
+.ow-row-main { flex: 1; min-width: 0; }
+.ow-row-title { display: block; overflow-wrap: anywhere; }
+.ow-row-sub { display: block; color: var(--ow-weak); font-size: 11px; overflow-wrap: anywhere; }
+.ow-row img, .ow-icon { width: 28px; height: 28px; flex: none; border-radius: 8px; }
+
+.ow-button {
+  display: block;
+  width: 100%;
+  min-height: var(--ow-hit);
+  padding: 8px 10px;
+  margin: 0 0 var(--ow-gap);
+  border: 0;
+  border-radius: 16px;
+  background: var(--ow-soft);
+  color: var(--ow-fg);
+  font: inherit;
+  font-weight: 500;
+}
+.ow-button.primary { background: var(--ow-accent); color: var(--ow-on-accent); }
+.ow-button:disabled { opacity: 0.5; }
+.ow-button:active:not(:disabled) { filter: brightness(1.15); }
+
+.ow-note {
+  margin: 0 0 var(--ow-gap);
+  padding: 9px 11px;
+  border: 0.5px solid var(--ow-outline);
+  border-radius: 14px;
+  background: var(--ow-surface);
+  color: var(--ow-muted);
+  font-size: 11px;
+}
+.ow-note.warning { background: var(--ow-warning-bg); color: var(--ow-warning); }
+.ow-note.success { background: var(--ow-success-bg); color: var(--ow-success); }
+.ow-note.danger { background: var(--ow-danger-bg); color: var(--ow-danger); }
+
+/* A checkbox drawn like the manager's switch; keep the real input for accessibility. */
+.ow-switch {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: none;
+  width: 36px;
+  height: 22px;
+  margin: 0;
+  border-radius: 11px;
+  background: #383f49;
+  position: relative;
+}
+.ow-switch::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #c2c8d0;
+  transition: transform 120ms ease;
+}
+.ow-switch:checked { background: var(--ow-accent); }
+.ow-switch:checked::after { transform: translateX(14px); background: #392b16; }
+.ow-switch:disabled { opacity: 0.4; }
+
+[hidden] { display: none !important; }

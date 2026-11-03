@@ -10,6 +10,7 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -17,13 +18,29 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/** Strict parser and value model for shell plugins and inert launcher payloads. */
+/** Strict parser and value model for shell plugins, inert launcher payloads and page plugins. */
 final class PluginManifest {
     static final String SHELL_RUNTIME = "shell-v1";
     static final String LAUNCHER_RUNTIME = "launcher-v1";
+    /** Page plugins: control.sh, an offline page/ tree and optional resident Hooks. */
+    static final String APP_RUNTIME = "app-v1";
+    static final String TARGET_LAUNCHER = "launcher";
+    static final String TARGET_SETTINGS = "settings";
+    static final String TARGET_SYSTEMUI = "systemui";
+    static final int MAX_OPERATIONS = 16;
+    static final int MAX_PAGE_FILES = 64;
+    static final int MAX_PAGE_DEPTH = 4;
+    static final int MAX_PAGE_SEGMENT = 64;
+    static final int MAX_PAGE_PATH = 160;
+    static final int MAX_APP_CONFIG = 128 * 1024;
+    private static final int MAX_CONFIG_KEYS = 64;
+    private static final int MAX_CONFIG_STRING = 4096;
+    private static final int MAX_CONFIG_ITEMS = 512;
+    private static final int MAX_CONFIG_ITEM = 255;
     private static final Set<String> TOP_LEVEL_KEYS = keys(
             "schemaVersion", "runtime", "permissions", "device", "id", "name",
-            "description", "versionName", "versionCode", "settings", "updateUrl", "nativeSettings", "restoreOnBoot");
+            "description", "versionName", "versionCode", "settings", "updateUrl", "nativeSettings", "restoreOnBoot",
+            "page", "operations", "targets", "statePublisher");
     private static final Set<String> REQUIRED_TOP_LEVEL_KEYS = keys(
             "schemaVersion", "runtime", "permissions", "device", "id", "name",
             "description", "versionName", "versionCode", "settings");
@@ -31,6 +48,18 @@ final class PluginManifest {
     private static final Set<String> SETTING_KEYS = keys(
             "type", "key", "title", "default", "options");
     private static final Set<String> OPTION_KEYS = keys("value", "label");
+    private static final Set<String> PAGE_KEYS = keys("entry");
+    /** Lifecycle actions belong to the manager header; a page can never invoke them. */
+    private static final Set<String> LIFECYCLE_ACTIONS = keys(
+            "status", "enable", "disable", "configure", "uninstall", "restore");
+    private static final Set<String> TARGETS = keys(TARGET_LAUNCHER, TARGET_SETTINGS, TARGET_SYSTEMUI);
+    private static final Set<String> PAGE_EXTENSIONS = keys(
+            "html", "htm", "css", "js", "mjs", "json", "svg",
+            "png", "jpg", "jpeg", "gif", "webp", "woff", "woff2", "ttf");
+    private static final Set<String> PAGE_TEXT_EXTENSIONS = keys(
+            "html", "htm", "css", "js", "mjs", "json", "svg");
+    private static final Pattern PAGE_SEGMENT = Pattern.compile("[A-Za-z0-9_-][A-Za-z0-9._-]*");
+    private static final Pattern CONFIG_KEY = Pattern.compile("[A-Za-z][A-Za-z0-9_]{0,31}");
     private static final Set<String> RESERVED_IDS = Collections.unmodifiableSet(
             new HashSet<>(Arrays.asList(
                     "monet", "widgets", "capture",
@@ -52,6 +81,14 @@ final class PluginManifest {
     final List<Setting> settings;
     /** Host-backed preferences, separate from shell configuration in data/<id>. */
     final List<Setting> nativeSettings;
+    /** app-v1 page entry relative to page/; empty for other runtimes. */
+    final String pageEntry;
+    /** app-v1 operation names a page may invoke; empty for other runtimes. */
+    final List<String> operations;
+    /** app-v1 resident Hook targets in declaration order; empty for other runtimes. */
+    final List<String> targets;
+    /** Optional app-v1 public state capability; empty when absent. */
+    final String statePublisher;
 
     static final class Setting {
         final String key;
@@ -69,7 +106,8 @@ final class PluginManifest {
 
     private PluginManifest(String runtime, String id, String name, String description,
             String versionName, int versionCode, String updateUrl, List<Setting> settings,
-            List<Setting> nativeSettings, boolean restoreOnBoot) {
+            List<Setting> nativeSettings, boolean restoreOnBoot, String pageEntry,
+            List<String> operations, List<String> targets, String statePublisher) {
         this.runtime = runtime;
         this.id = id;
         this.name = name;
@@ -80,6 +118,10 @@ final class PluginManifest {
         this.restoreOnBoot = restoreOnBoot;
         this.settings = settings;
         this.nativeSettings = nativeSettings;
+        this.pageEntry = pageEntry;
+        this.operations = operations;
+        this.targets = targets;
+        this.statePublisher = statePublisher;
     }
 
     static PluginManifest parse(String json) throws IOException {
@@ -95,14 +137,15 @@ final class PluginManifest {
         requireKeys(object, REQUIRED_TOP_LEVEL_KEYS, TOP_LEVEL_KEYS, "顶层");
         requireInteger(object, "schemaVersion", 1);
         String runtime = string(object, "runtime");
-        if (!SHELL_RUNTIME.equals(runtime) && !LAUNCHER_RUNTIME.equals(runtime)) {
-            throw invalid("runtime 必须是 shell-v1 或 launcher-v1");
+        if (!SHELL_RUNTIME.equals(runtime) && !LAUNCHER_RUNTIME.equals(runtime)
+                && !APP_RUNTIME.equals(runtime)) {
+            throw invalid("runtime 必须是 shell-v1、launcher-v1 或 app-v1");
         }
         requirePermissions(object);
         requireDevice(object);
 
         String id = string(object, "id");
-        if (SHELL_RUNTIME.equals(runtime)) {
+        if (SHELL_RUNTIME.equals(runtime) || APP_RUNTIME.equals(runtime)) {
             if (!isSafeId(id) || RESERVED_IDS.contains(id)) {
                 throw invalid("id 不安全或已由内置模块占用");
             }
@@ -128,13 +171,24 @@ final class PluginManifest {
         String updateUrl = object.has("updateUrl") ? string(object, "updateUrl") : "";
         validateUpdateUrl(updateUrl);
 
+        String statePublisher = "";
+        if (object.has("statePublisher")) {
+            if (!APP_RUNTIME.equals(runtime)) {
+                throw invalid("statePublisher 仅用于 app-v1 插件");
+            }
+            statePublisher = string(object, "statePublisher");
+            if (!"hide-v1".equals(statePublisher)) {
+                throw invalid("statePublisher 仅支持 hide-v1");
+            }
+        }
+
         boolean restoreOnBoot = false;
         if (object.has("restoreOnBoot")) {
             Object declared = object.opt("restoreOnBoot");
             if (!(declared instanceof Boolean)) throw invalid("restoreOnBoot 必须是布尔值");
             restoreOnBoot = (Boolean) declared;
-            if (restoreOnBoot && !SHELL_RUNTIME.equals(runtime)) {
-                throw invalid("restoreOnBoot 仅用于 shell-v1 插件");
+            if (restoreOnBoot && LAUNCHER_RUNTIME.equals(runtime)) {
+                throw invalid("restoreOnBoot 仅用于 shell-v1 或 app-v1 插件");
             }
         }
 
@@ -150,6 +204,9 @@ final class PluginManifest {
         }
         if (LAUNCHER_RUNTIME.equals(runtime) && !settings.isEmpty()) {
             throw invalid("launcher-v1 settings 必须为空数组");
+        }
+        if (APP_RUNTIME.equals(runtime) && !settings.isEmpty()) {
+            throw invalid("app-v1 settings 必须为空数组；配置由页面读写");
         }
 
         ArrayList<Setting> nativeSettings = new ArrayList<>();
@@ -176,8 +233,22 @@ final class PluginManifest {
             }
             if (!found.equals(expected)) throw invalid("nativeSettings 缺少必需的原生设置");
         }
+
+        String pageEntry = "";
+        List<String> operations = Collections.emptyList();
+        List<String> targets = Collections.emptyList();
+        if (APP_RUNTIME.equals(runtime)) {
+            pageEntry = parsePage(object);
+            operations = parseOperations(object);
+            targets = parseTargets(object);
+        } else {
+            for (String key : new String[] {"page", "operations", "targets"}) {
+                if (object.has(key)) throw invalid(key + " 仅用于 app-v1 插件");
+            }
+        }
         return new PluginManifest(runtime, id, name, description, versionName, versionCode,
-                updateUrl, Collections.unmodifiableList(settings), Collections.unmodifiableList(nativeSettings), restoreOnBoot);
+                updateUrl, Collections.unmodifiableList(settings), Collections.unmodifiableList(nativeSettings), restoreOnBoot,
+                pageEntry, operations, targets, statePublisher);
     }
 
     List<Setting> displaySettings() { return nativeSettings.isEmpty() ? settings : nativeSettings; }
@@ -191,6 +262,167 @@ final class PluginManifest {
 
     boolean launcherExtension() {
         return LAUNCHER_RUNTIME.equals(runtime) && !isOfficialLauncherId(id);
+    }
+
+    boolean app() { return APP_RUNTIME.equals(runtime); }
+
+    /** Package-relative Hook file for a declared target. */
+    static String hookFile(String target) {
+        if (TARGET_LAUNCHER.equals(target)) return "hooks/launcher.js";
+        if (TARGET_SETTINGS.equals(target)) return "hooks/settings.js";
+        if (TARGET_SYSTEMUI.equals(target)) return "hooks/systemui.js";
+        throw new IllegalArgumentException("未知的运行目标: " + target);
+    }
+
+    /**
+     * Checks a path relative to page/; null means acceptable. The manifest entry, every ZIP
+     * entry and every request resolved by the page host use this one rule.
+     */
+    static String pagePathProblem(String path) {
+        if (path == null || path.isEmpty()) return "页面路径为空";
+        if (path.length() > MAX_PAGE_PATH) return "页面路径过长";
+        String[] segments = path.split("/", -1);
+        if (segments.length > MAX_PAGE_DEPTH + 1) return "页面目录层级过深";
+        for (String segment : segments) {
+            if (segment.isEmpty() || segment.length() > MAX_PAGE_SEGMENT
+                    || !PAGE_SEGMENT.matcher(segment).matches()) {
+                return "页面路径段不合法";
+            }
+        }
+        if ("__owo".equals(segments[0].toLowerCase(Locale.ROOT))) return "页面路径占用管理器保留目录";
+        if (!PAGE_EXTENSIONS.contains(pageExtension(path))) return "页面文件类型不受支持";
+        return null;
+    }
+
+    /** Lower-case extension of the last segment without the dot, or empty. */
+    static String pageExtension(String path) {
+        int slash = path.lastIndexOf('/');
+        int dot = path.lastIndexOf('.');
+        if (dot <= slash + 1 || dot == path.length() - 1) return "";
+        return path.substring(dot + 1).toLowerCase(Locale.ROOT);
+    }
+
+    static boolean pageText(String path) {
+        return PAGE_TEXT_EXTENSIONS.contains(pageExtension(path));
+    }
+
+    /**
+     * Validates an app-v1 configuration document and returns its canonical form, keys sorted.
+     * The manager only enforces shape and size; the meaning of every field is the plugin's.
+     */
+    static String normalizeAppConfig(String json) throws IOException {
+        if (json == null) throw invalidConfig("内容为空");
+        if (json.length() > MAX_APP_CONFIG) throw invalidConfig("超过 128KiB");
+        final Object parsed;
+        try {
+            org.json.JSONTokener tokener = new org.json.JSONTokener(json);
+            parsed = tokener.nextValue();
+            if (tokener.nextClean() != 0) throw invalidConfig("对象之后还有多余内容");
+        } catch (JSONException | IllegalArgumentException e) {
+            IOException error = invalidConfig("JSON 无法解析");
+            error.initCause(e);
+            throw error;
+        }
+        if (!(parsed instanceof JSONObject)) throw invalidConfig("顶层必须是对象");
+        JSONObject object = (JSONObject) parsed;
+        if (object.length() > MAX_CONFIG_KEYS) throw invalidConfig("最多 64 个键");
+        ArrayList<String> names = new ArrayList<>();
+        Iterator<String> iterator = object.keys();
+        while (iterator.hasNext()) names.add(iterator.next());
+        Collections.sort(names);
+        StringBuilder canonical = new StringBuilder("{");
+        for (String key : names) {
+            if (!CONFIG_KEY.matcher(key).matches()) throw invalidConfig("键不合法: " + key);
+            if (canonical.length() > 1) canonical.append(',');
+            canonical.append(JSONObject.quote(key)).append(':');
+            Object value = object.opt(key);
+            if (value instanceof String) {
+                requireConfigText((String) value, MAX_CONFIG_STRING, key);
+                canonical.append(JSONObject.quote((String) value));
+            } else if (value instanceof Boolean || value instanceof Integer) {
+                canonical.append(value);
+            } else if (value instanceof JSONArray) {
+                JSONArray array = (JSONArray) value;
+                if (array.length() > MAX_CONFIG_ITEMS) throw invalidConfig(key + " 最多 512 项");
+                canonical.append('[');
+                for (int i = 0; i < array.length(); i++) {
+                    Object item = array.opt(i);
+                    if (i > 0) canonical.append(',');
+                    if (item instanceof String) {
+                        requireConfigText((String) item, MAX_CONFIG_ITEM, key);
+                        canonical.append(JSONObject.quote((String) item));
+                    } else if (item instanceof Integer) {
+                        canonical.append(item);
+                    } else {
+                        throw invalidConfig(key + " 的数组元素只能是字符串或 32 位整数");
+                    }
+                }
+                canonical.append(']');
+            } else {
+                throw invalidConfig(key + " 的值只能是字符串、布尔、32 位整数或数组");
+            }
+        }
+        canonical.append('}');
+        if (canonical.length() > MAX_APP_CONFIG) throw invalidConfig("超过 128KiB");
+        return canonical.toString();
+    }
+
+    private static void requireConfigText(String value, int limit, String key) throws IOException {
+        if (value.length() > limit) throw invalidConfig(key + " 的字符串过长");
+        if (value.indexOf('\0') >= 0) throw invalidConfig(key + " 含 NUL");
+    }
+
+    private static IOException invalidConfig(String message) {
+        return new IOException("插件配置无效: " + message);
+    }
+
+    private static String parsePage(JSONObject object) throws IOException {
+        if (!object.has("page")) throw invalid("app-v1 缺少 page");
+        Object value = object.opt("page");
+        if (!(value instanceof JSONObject)) throw invalid("page 必须是对象");
+        JSONObject page = (JSONObject) value;
+        requireKeys(page, PAGE_KEYS, "page");
+        String entry = string(page, "entry");
+        String problem = pagePathProblem(entry);
+        if (problem != null) throw invalid("page.entry 不合法: " + problem);
+        String extension = pageExtension(entry);
+        if (!"html".equals(extension) && !"htm".equals(extension)) {
+            throw invalid("page.entry 必须是 .html 或 .htm 文件");
+        }
+        return entry;
+    }
+
+    private static List<String> parseOperations(JSONObject object) throws IOException {
+        if (!object.has("operations")) throw invalid("app-v1 缺少 operations");
+        JSONArray declared = array(object, "operations");
+        if (declared.length() > MAX_OPERATIONS) throw invalid("operations 最多 16 项");
+        ArrayList<String> operations = new ArrayList<>();
+        for (int i = 0; i < declared.length(); i++) {
+            Object value = declared.opt(i);
+            if (!(value instanceof String)) throw invalid("operation 必须是字符串");
+            String name = (String) value;
+            if (!KEY_PATTERN.matcher(name).matches()) throw invalid("operation 名不合法: " + name);
+            if (LIFECYCLE_ACTIONS.contains(name)) throw invalid("operation 不能使用生命周期动作名: " + name);
+            if (operations.contains(name)) throw invalid("operation 重复: " + name);
+            operations.add(name);
+        }
+        return Collections.unmodifiableList(operations);
+    }
+
+    private static List<String> parseTargets(JSONObject object) throws IOException {
+        if (!object.has("targets")) return Collections.emptyList();
+        JSONArray declared = array(object, "targets");
+        if (declared.length() > 3) throw invalid("targets 最多 3 项");
+        ArrayList<String> targets = new ArrayList<>();
+        for (int i = 0; i < declared.length(); i++) {
+            Object value = declared.opt(i);
+            if (!(value instanceof String) || !TARGETS.contains(value)) {
+                throw invalid("targets 只能包含 launcher、settings 或 systemui");
+            }
+            if (targets.contains(value)) throw invalid("targets 重复: " + value);
+            targets.add((String) value);
+        }
+        return Collections.unmodifiableList(targets);
     }
 
     Map<String, String> defaults() {

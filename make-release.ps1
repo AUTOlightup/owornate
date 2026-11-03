@@ -1,11 +1,15 @@
 ﻿#requires -Version 5.1
 [CmdletBinding()]
-param([Parameter(Mandatory=$true)][string]$AdbDirectory,
+param([string]$AdbDirectory,
       [Parameter(Mandatory=$true)][string]$FridaInject,
-      [string]$ReleaseRoot='')
+      [string]$ReleaseRoot='',
+      [switch]$ExternalAdb)
 $ErrorActionPreference='Stop'
+if(-not $ExternalAdb -and [string]::IsNullOrWhiteSpace($AdbDirectory)){
+    throw '请传 -AdbDirectory，或使用 -ExternalAdb 生成不内置 Platform Tools 的 Windows 包。'
+}
 $project=$PSScriptRoot
-foreach($name in @('runtime-manage.sh','runtime-service.sh','runtime-core.js','runtime-commit.js','runtime-base.js','widget-host.js','runtime-hook.js','build-runtime.ps1')){
+foreach($name in @('runtime-manage.sh','runtime-service.sh','runtime-core.js','runtime-commit.js','settings-core.js','settings-commit.js','systemui-core.js','systemui-commit.js','runtime-base.js','widget-host.js','runtime-hook.js','build-runtime.ps1')){
     $required=Join-Path $project ('standalone/'+$name)
     if(!(Test-Path -LiteralPath $required -PathType Leaf)){throw ('源码白名单缺少 standalone/'+$name)}
 }
@@ -34,7 +38,12 @@ $alipayManifest=Get-Content -LiteralPath "$project/plugins/alipay-global/plugin.
 $alipayPackage=Join-Path $releaseFull ('alipay-global-'+$alipayManifest.versionName+'.owo')
 & (Join-Path $project 'plugins/alipay-global/build.ps1') -OutputFile $alipayPackage
 Copy-Item -LiteralPath $alipayPackage -Destination "$bundle/payload/plugins"
-foreach($name in @('adb.exe','AdbWinApi.dll','AdbWinUsbApi.dll','libwinpthread-1.dll','NOTICE.txt','source.properties')){Copy-Item -LiteralPath (Join-Path $AdbDirectory $name) -Destination "$bundle/tools/adb/$name"}
+if($ExternalAdb){
+    $adbGuide="This bundle does not redistribute Android Platform Tools.`r`nDownload Platform Tools from https://developer.android.com/tools/releases/platform-tools and extract it outside this bundle.`r`nAdd adb.exe to PATH, or run 00-Setup.cmd -Adb `"C:\path\platform-tools\adb.exe`".`r`nThe same -Adb argument is supported by 01-Status.cmd and 02-EnableWidgets.cmd.`r`n"
+    [IO.File]::WriteAllText("$bundle/tools/adb/README.txt",$adbGuide,[Text.Encoding]::ASCII)
+}else{
+    foreach($name in @('adb.exe','AdbWinApi.dll','AdbWinUsbApi.dll','libwinpthread-1.dll','NOTICE.txt','source.properties')){Copy-Item -LiteralPath (Join-Path $AdbDirectory $name) -Destination "$bundle/tools/adb/$name"}
+}
 Get-ChildItem -LiteralPath "$project/assets/licenses" -File|ForEach-Object{Copy-Item -LiteralPath $_.FullName -Destination "$bundle/licenses"}
 Copy-Item -LiteralPath "$project/LICENSE" -Destination "$bundle/LICENSE"
 Copy-Item -LiteralPath "$project/release-manage.ps1" -Destination "$bundle/release-manage.ps1"
@@ -48,17 +57,21 @@ foreach($name in $entry.Keys){
 }
 # Source allowlist excludes raw probes, root screenshots, build output and signing data.
 # Release-document screenshots remain with the historical validation records that cite them.
-foreach($dir in @('src','res','assets','tests','standalone','widget-host','capture','plugins')){
+foreach($dir in @('src','res','assets','tests','standalone','widget-host','capture','plugins','plugin-page','shared-qq')){
     Get-ChildItem -LiteralPath (Join-Path $project $dir) -File -Recurse -Force |
-        Where-Object {$_.Extension -notin @('.pyc','.pyo') -and $_.FullName -notmatch '[\\/]__pycache__[\\/]'} |
+        Where-Object {$_.Extension -notin @('.pyc','.pyo') -and $_.FullName -notmatch '[\\/]__pycache__[\\/]' -and $_.FullName -notmatch '[\\/]shared-qq[\\/]dist[\\/]'} |
         ForEach-Object {$target=Join-Path $source $_.FullName.Substring($project.Length+1);New-Item -ItemType Directory -Force -Path (Split-Path -Parent $target)|Out-Null;Copy-Item -LiteralPath $_.FullName -Destination $target}
 }
 foreach($name in @('AndroidManifest.xml','build.ps1','release-manage.ps1','deploy-theme-helper.ps1','setup-readonly.ps1','make-release.ps1','LICENSE','.gitignore','.gitattributes')){Copy-Item -LiteralPath (Join-Path $project $name) -Destination $source}
 Copy-Item -LiteralPath $docRoot -Destination "$source/docs" -Recurse
-foreach($name in @('PLUGIN-DEVELOPMENT.md','PLUGIN-QUICKSTART.md','LAUNCHER-PLUGINS.md','MODULE-MANAGEMENT.md','UPDATES.md')){
+foreach($name in @('PLUGIN-DEVELOPMENT.md','PLUGIN-QUICKSTART.md','PLUGIN-PAGES.md','HIDE-MIGRATION.md','HIDE-STATE.md','LAUNCHER-PLUGINS.md','MODULE-MANAGEMENT.md','UPDATES.md')){
     Copy-Item -LiteralPath "$project/docs/$name" -Destination "$source/docs/$name"
     Copy-Item -LiteralPath "$project/docs/$name" -Destination "$bundle/docs/$name"
 }
+# Keep the independent hide-v1 reader available offline in the Windows bundle.
+$readerDirectory=Join-Path $bundle 'shared-qq/shared-java/dev/owornate/shared'
+New-Item -ItemType Directory -Path $readerDirectory -Force|Out-Null
+Copy-Item -LiteralPath "$project/shared-qq/shared-java/dev/owornate/shared/PublicHideState.java" -Destination $readerDirectory
 # Windows users get the packages; implementation sources live in the source archive/tag.
 $guidePath=Join-Path $bundle 'docs/PLUGIN-DEVELOPMENT.md'
 $guideText=[IO.File]::ReadAllText($guidePath,[Text.Encoding]::UTF8)
@@ -77,6 +90,10 @@ foreach($name in @('plugin.json','hook.js')){
 }
 $exampleManifest=Get-Content -LiteralPath "$project/plugins/examples/launcher-keep-awake/plugin.json" -Raw -Encoding UTF8|ConvertFrom-Json
 & (Join-Path $project 'plugins/pack-plugin.ps1') -PluginDirectory "$project/plugins/examples/launcher-keep-awake" -OutputFile (Join-Path "$bundle/plugins/examples/launcher-keep-awake" ('launcher-keep-awake-'+$exampleManifest.versionName+'.owo'))
+# app-v1 page example: sources keep the page/ tree; the bundle also carries an importable package.
+Copy-Item -LiteralPath "$project/plugins/examples/page-demo" -Destination "$bundle/plugins/examples/page-demo" -Recurse
+$pageManifest=Get-Content -LiteralPath "$project/plugins/examples/page-demo/plugin.json" -Raw -Encoding UTF8|ConvertFrom-Json
+& (Join-Path $project 'plugins/pack-plugin.ps1') -PluginDirectory "$project/plugins/examples/page-demo" -OutputFile (Join-Path "$bundle/plugins/examples" ('page-demo-'+$pageManifest.versionName+'.owo'))
 Copy-Item -LiteralPath "$docRoot/README-public.md" -Destination "$source/README.md"
 Copy-Item -LiteralPath "$project/assets/licenses" -Destination "$source/licenses" -Recurse
 New-Item -ItemType Directory -Path "$source/runtime-helper" -Force|Out-Null
@@ -103,7 +120,7 @@ foreach($basePath in @($bundle,$source)){
 # Windows PowerShell 5.1 needs a UTF-8 BOM for scripts containing Chinese text.
 Get-ChildItem -LiteralPath $releaseFull -Recurse -File -Filter '*.ps1'|ForEach-Object{$scriptText=[IO.File]::ReadAllText($_.FullName,[Text.Encoding]::UTF8);[IO.File]::WriteAllText($_.FullName,$scriptText,[Text.UTF8Encoding]::new($true))}
 $files=@(Get-ChildItem -LiteralPath "$bundle/payload","$bundle/tools","$bundle/licenses" -File -Recurse|ForEach-Object{[ordered]@{path=$_.FullName.Substring($bundle.Length+1).Replace('\','/');sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant();bytes=$_.Length}})
-$manifest=[ordered]@{version=$version;versionCode=$versionCode;apk=$apkName;channel='candidate';helperVersion=6;protocol=1;files=$files}
+$manifest=[ordered]@{version=$version;versionCode=$versionCode;apk=$apkName;channel='candidate';helperVersion=6;protocol=1;externalAdb=[bool]$ExternalAdb;files=$files}
 [IO.File]::WriteAllText("$bundle/manifest.json",($manifest|ConvertTo-Json -Depth 7),[Text.UTF8Encoding]::new($false))
 foreach($repo in @($source,$monet)){
     $secretFiles=@(Get-ChildItem -LiteralPath $repo -Recurse -File|Where-Object{$_.Name -match '\.(jks|keystore|pk8|pem|der|p12)$' -or $_.Name -eq 'adbkey' -or $_.Name -match 'signing.*properties'})

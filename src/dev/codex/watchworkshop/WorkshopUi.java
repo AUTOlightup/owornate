@@ -12,6 +12,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -142,6 +143,60 @@ public final class WorkshopUi {
             head.addView(hit, new LinearLayout.LayoutParams(dp(HIT), dp(HIT)));
         }
         head.addView(new View(activity), new LinearLayout.LayoutParams(0, 1, 1f));
+        head.addView(toggleMark(title, checked, enabled, action),
+                new LinearLayout.LayoutParams(dp(HIT), dp(HIT)));
+        block.addView(head);
+        TextView label = text(title, MODULE_TITLE_SP, FG, medium);
+        label.setLineSpacing(0f, 1.15f);
+        label.setPadding(dp(5), dp(2), dp(5), 0);
+        block.addView(label, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        add(block);
+    }
+
+    /**
+     * 页面插件页头：返回、插件名称与总开关排成一行，固定在网页内容上方。
+     * 名称最多两行，整块点按打开“管理与更新”，右侧小箭头提示可点。
+     * 开关的未知、忙碌和禁用外观与 {@link #headerToggle} 相同。
+     */
+    public void pageHeader(String title, Runnable back, Runnable manage, Boolean checked,
+                           boolean enabled, Runnable action) {
+        LinearLayout head = new LinearLayout(activity);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setMinimumHeight(dp(HIT));
+        ImageView backHit = hitIcon("back", HEAD_ICON, FG, "返回");
+        backHit.setOnClickListener(v -> back.run());
+        head.addView(backHit, new LinearLayout.LayoutParams(dp(HIT), dp(HIT)));
+
+        LinearLayout name = new LinearLayout(activity);
+        name.setGravity(Gravity.CENTER_VERTICAL);
+        name.setMinimumHeight(dp(HIT));
+        name.setPadding(dp(5), dp(2), dp(4), dp(2));
+        name.setBackground(press(BG, 12));
+        TextView label = text(title, BODY_SP + 1, FG, medium);
+        label.setMaxLines(2);
+        label.setEllipsize(TextUtils.TruncateAt.END);
+        label.setLineSpacing(0f, 1.15f);
+        label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        name.addView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        ImageView more = iconView("chevron", CHEVRON, MUTED);
+        LinearLayout.LayoutParams moreParams = new LinearLayout.LayoutParams(dp(CHEVRON), dp(CHEVRON));
+        moreParams.leftMargin = dp(3);
+        name.addView(more, moreParams);
+        name.setContentDescription(title + "，打开管理与更新");
+        name.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        name.setFocusable(true);
+        if (manage != null) {
+            final Runnable tap = manage;
+            name.setOnClickListener(v -> tap.run());
+        }
+        head.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        head.addView(toggleMark(title, checked, enabled, action),
+                new LinearLayout.LayoutParams(dp(HIT), dp(HIT)));
+        add(head);
+    }
+
+    private View toggleMark(String title, Boolean checked, boolean enabled, Runnable action) {
         TriSwitchMark mark = new TriSwitchMark(activity);
         mark.setState(checked);
         mark.setBackground(press(0x00000000, 12));
@@ -156,14 +211,7 @@ public final class WorkshopUi {
             mark.setFocusable(false);
             mark.setAlpha(0.4f);
         }
-        head.addView(mark, new LinearLayout.LayoutParams(dp(HIT), dp(HIT)));
-        block.addView(head);
-        TextView label = text(title, MODULE_TITLE_SP, FG, medium);
-        label.setLineSpacing(0f, 1.15f);
-        label.setPadding(dp(5), dp(2), dp(5), 0);
-        block.addView(label, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        add(block);
+        return mark;
     }
 
     /**

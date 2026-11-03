@@ -1,13 +1,14 @@
 ﻿[CmdletBinding()]
 param(
-    [string]$JdkHome =
-        'C:/Users/Administrator/Documents/Codex/2026-09-23/new-chat/work/toolchain/jdk-21.0.12.1+1',
-    [string]$JsonJar =
-        'C:/Users/Administrator/Documents/Codex/2026-10-10/new-chat/work/deps/json-20240303.jar',
+    [string]$JdkHome = $env:JAVA_HOME,
+    [string]$JsonJar = $env:OWORNATE_JSON_JAR,
     [string]$BuildRoot = ''
 )
 
 $ErrorActionPreference = 'Stop'
+if ([string]::IsNullOrWhiteSpace($JdkHome) -or [string]::IsNullOrWhiteSpace($JsonJar)) {
+    throw 'Pass -JdkHome and -JsonJar, or set JAVA_HOME and OWORNATE_JSON_JAR.'
+}
 
 $projectRoot = Split-Path -Parent $PSScriptRoot
 if ([string]::IsNullOrWhiteSpace($BuildRoot)) {
@@ -44,7 +45,7 @@ $production = @(
     'PluginManifest.java',
     'PluginRepository.java',
     'PluginRunner.java',
-    'ExternalPlugins.java', 'CaptureSettings.java'
+    'ExternalPlugins.java', 'AppHooks.java', 'CaptureSettings.java'
 ) | ForEach-Object {
     Join-Path $projectRoot ('src/dev/codex/watchworkshop/' + $_)
 }
@@ -59,8 +60,23 @@ $stubs = @(
 }
 $sources = @($production) + @($stubs) + @(
     (Join-Path $PSScriptRoot 'state-stubs/android/content/SharedPreferences.java'),
+    (Join-Path $PSScriptRoot 'upgrade-stubs/dev/codex/watchworkshop/ModuleManager.java'),
     (Join-Path $PSScriptRoot 'PluginUpgradeIntegrationTest.java')
 )
+# Compile the actual Activity failure handler with a deterministic queue and real repository.
+$activitySource = [IO.File]::ReadAllText((Join-Path $projectRoot 'src/dev/codex/watchworkshop/PluginActivity.java'))
+$handlerStart = $activitySource.IndexOf('    private void failedImport(')
+$handlerEnd = $activitySource.IndexOf('    private void cancelImport()', [Math]::Max(0, $handlerStart))
+if ($handlerStart -lt 0 -or $handlerEnd -le $handlerStart) { throw 'Missing PluginActivity failure handler' }
+$handler = $activitySource.Substring($handlerStart, $handlerEnd - $handlerStart).Trim()
+$loadStart = $activitySource.IndexOf('    private void load()')
+$loadEnd = $activitySource.IndexOf('    private void pick()', [Math]::Max(0, $loadStart))
+if ($loadStart -lt 0 -or $loadEnd -le $loadStart) { throw 'Missing PluginActivity load handler' }
+$loadHandler = $activitySource.Substring($loadStart, $loadEnd - $loadStart).Trim()
+$failureTest = Join-Path $BuildRoot 'PluginImportFailureTest.java'
+$template = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'PluginImportFailureTest.java.in'))
+[IO.File]::WriteAllText($failureTest, $template.Replace('/* PRODUCTION_FAILURE_HANDLER */', $handler).Replace('/* PRODUCTION_LOAD_HANDLER */', $loadHandler), $utf8)
+$sources += $failureTest
 foreach ($source in $sources) {
     if (!(Test-Path -LiteralPath $source -PathType Leaf)) {
         throw "Missing test source: $source"
@@ -113,5 +129,10 @@ Write-Host $testOutput.TrimEnd()
 if ($testExit -ne 0) {
     throw 'PluginUpgradeIntegrationTest cases failed'
 }
+
+& $java '-Dfile.encoding=UTF-8' '-Dstdout.encoding=UTF-8' '-Dstderr.encoding=UTF-8' `
+    -cp $classPath dev.codex.watchworkshop.PluginImportFailureTest (Join-Path $runtime 'import-failure') 2>&1 |
+    Tee-Object -FilePath (Join-Path $BuildRoot 'import-failure-test.log')
+if ($LASTEXITCODE -ne 0) { throw 'PluginImportFailureTest cases failed' }
 
 Write-Host 'PluginUpgradeIntegrationTest: OK'

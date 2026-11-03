@@ -88,11 +88,17 @@ param(
 $ErrorActionPreference = 'Stop'
 # Ship the same fixed widget-host payload used by the desktop fallback.
 New-Item -ItemType Directory -Force -Path (Join-Path $PSScriptRoot 'assets/widget-host') | Out-Null
-foreach($name in @('widget-manage.sh','WatchHide-Launcher-Hook-v13.js')) {
+& (Join-Path $PSScriptRoot 'widget-host/build-v14.ps1') -Check | Out-Null
+foreach($name in @('widget-manage.sh','WatchHide-Launcher-Hook-v13.js','WatchHide-Launcher-Hook-v14.js')) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot "widget-host/$name") -Destination (Join-Path $PSScriptRoot "assets/widget-host/$name")
 }
 New-Item -ItemType Directory -Force -Path (Join-Path $PSScriptRoot 'assets/capture') | Out-Null
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'capture/capture.sh') -Destination (Join-Path $PSScriptRoot 'assets/capture/capture.sh')
+# app-v1 page host resources served under /__owo/ (bridge and optional base style).
+New-Item -ItemType Directory -Force -Path (Join-Path $PSScriptRoot 'assets/plugin-page') | Out-Null
+foreach($name in @('bridge.js','base.css')) {
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot "plugin-page/$name") -Destination (Join-Path $PSScriptRoot "assets/plugin-page/$name")
+}
 
 Set-StrictMode -Version Latest
 
@@ -417,13 +423,13 @@ if ($javaSources.Count -eq 0) {
 # The APK carries only the self-owned coordinator; feature payloads come from imported packages.
 $moduleAssets=Join-Path $AssetsDir 'monet'
 $runtimeControl = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'standalone/runtime-manage.sh'))
-foreach ($pin in @(@{Name='runtime-core.js'; Key='CORE_SHA'}, @{Name='runtime-commit.js'; Key='COMMIT_SHA'}, @{Name='runtime-service.sh'; Key='SERVICE_SHA'})) {
+foreach ($pin in @(@{Name='runtime-core.js'; Key='CORE_SHA'}, @{Name='runtime-commit.js'; Key='COMMIT_SHA'}, @{Name='runtime-service.sh'; Key='SERVICE_SHA'}, @{Name='settings-core.js'; Key='SETTINGS_CORE_SHA'}, @{Name='settings-commit.js'; Key='SETTINGS_COMMIT_SHA'}, @{Name='systemui-core.js'; Key='SYSTEMUI_CORE_SHA'}, @{Name='systemui-commit.js'; Key='SYSTEMUI_COMMIT_SHA'})) {
     $digest = (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot ('standalone/' + $pin.Name)) -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($runtimeControl -notmatch ('(?m)^' + $pin.Key + '=' + $digest + '\r?$')) {
         throw ('Runtime payload pin does not match: ' + $pin.Name)
     }
 }
-foreach($scriptName in @('module-manage.sh','runtime-core.js','runtime-commit.js','runtime-service.sh','runtime-manage.sh')){
+foreach($scriptName in @('module-manage.sh','runtime-core.js','runtime-commit.js','runtime-service.sh','settings-core.js','settings-commit.js','systemui-core.js','systemui-commit.js','runtime-manage.sh')){
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot "standalone/$scriptName") -Destination (Join-Path $moduleAssets $scriptName) -Force
 }
 Copy-Item -LiteralPath $Manifest -Destination $stageManifest -Force

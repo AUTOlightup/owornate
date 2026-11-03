@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "runtime": "app-v1",
+  "permissions": [
+    "root"
+  ],
+  "device": {
+    "model": "OW20W1",
+    "firmware": "OW20W1_11_A.92",
+    "sdk": 27,
+    "abi": "armeabi-v7a"
+  },
+  "id": "dev.owornate.hide",
+  "name": "一键隐藏",
+  "description": "隐藏或恢复所选应用、格子和网络显示，发布可公开读取的隐藏状态；可选在进入隐藏时清除所有通知，不改变网络或 NFC 开关。",
+  "versionName": "1.1.0",
+  "versionCode": 11,
+  "statePublisher": "hide-v1",
+  "settings": [],
+  "page": {
+    "entry": "index.html"
+  },
+  "operations": [
+    "hide",
+    "show",
+    "state",
+    "tiles",
+    "legacy"
+  ],
+  "targets": [
+    "launcher",
+    "settings",
+    "systemui"
+  ]
+}

@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>一键隐藏</title>
+<link rel="stylesheet" href="/__owo/base.css">
+<link rel="stylesheet" href="style.css">
+<script src="/__owo/bridge.js"></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<main id="home">
+  <div id="state" class="state">
+    <span id="stateTitle" class="state-title">正在读取</span>
+    <span id="stateDetail" class="state-detail"></span>
+  </div>
+  <button id="toggle" class="ow-button primary" type="button" disabled>隐藏</button>
+  <div id="message" class="ow-note" hidden></div>
+
+  <h3>快捷入口</h3>
+  <button id="openTrigger" class="ow-row" type="button" disabled>
+    <span class="ow-row-main">
+      <span class="ow-row-title">控制中心格子</span>
+      <span id="triggerSub" class="ow-row-sub"></span>
+    </span>
+    <span class="chevron" aria-hidden="true">›</span>
+  </button>
+
+  <h3>隐藏内容</h3>
+  <button id="openApps" class="ow-row" type="button" disabled>
+    <span class="ow-row-main">
+      <span class="ow-row-title">应用</span>
+      <span id="appsSub" class="ow-row-sub"></span>
+    </span>
+    <span class="chevron" aria-hidden="true">›</span>
+  </button>
+  <button id="openTiles" class="ow-row" type="button" disabled>
+    <span class="ow-row-main">
+      <span class="ow-row-title">控制中心格子</span>
+      <span id="tilesSub" class="ow-row-sub"></span>
+    </span>
+    <span class="chevron" aria-hidden="true">›</span>
+  </button>
+  <label class="ow-row">
+    <span class="ow-row-main">
+      <span class="ow-row-title">网络状态图标</span>
+      <span class="ow-row-sub">顶部移动网络与 Wi-Fi</span>
+    </span>
+    <input id="hideNetworkStatus" class="ow-switch" type="checkbox" disabled>
+  </label>
+  <label class="ow-row">
+    <span class="ow-row-main">
+      <span class="ow-row-title">网络设置入口</span>
+      <span class="ow-row-sub">设置中的网络与连接、eSIM管理</span>
+    </span>
+    <input id="hideNetworkSettings" class="ow-switch" type="checkbox" disabled>
+  </label>
+  <p>只在隐藏时生效，不改变真实网络开关。</p>
+  <h3>通知</h3>
+  <label class="ow-row">
+    <span class="ow-row-main">
+      <span class="ow-row-title">进入隐藏时清除所有通知</span>
+      <span class="ow-row-sub">仅清理通知展示，不删除应用内消息；恢复显示不会还原通知。</span>
+    </span>
+    <input id="clearNotificationsOnHide" class="ow-switch" type="checkbox" disabled>
+  </label>
+  <button id="importLegacy" class="ow-button" type="button" hidden>导入旧名单</button>
+</main>
+
+<main id="triggerPage" hidden>
+  <h2>快捷入口</h2>
+  <h3>手势</h3>
+  <div id="gestureList"></div>
+  <h3>格子</h3>
+  <p id="triggerHint"></p>
+  <div id="triggerList"></div>
+</main>
+
+<main id="appsPage" hidden>
+  <h2>隐藏应用</h2>
+  <p id="appsHint">读取中</p>
+  <div id="appList"></div>
+</main>
+
+<main id="tilesPage" hidden>
+  <h2>隐藏格子</h2>
+  <p id="tilesHint">读取中</p>
+  <div id="tileList"></div>
+</main>
+</body>
+</html>

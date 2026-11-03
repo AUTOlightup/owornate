@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>页面示例</title>
+<link rel="stylesheet" href="/__owo/base.css">
+<link rel="stylesheet" href="style.css">
+<script src="/__owo/bridge.js"></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<main id="home">
+  <div id="status" class="ow-note">正在连接…</div>
+
+  <h3>配置</h3>
+  <label class="ow-row">
+    <span class="ow-row-main"><span class="ow-row-title">显示系统应用</span></span>
+    <input id="showSystem" class="ow-switch" type="checkbox" disabled>
+  </label>
+  <label class="ow-row ow-field">
+    <span class="ow-row-main">
+      <span class="ow-row-sub">问候语</span>
+      <input id="greeting" type="text" maxlength="40" autocomplete="off" disabled>
+    </span>
+  </label>
+  <button id="save" class="ow-button primary" type="button" disabled>保存配置</button>
+
+  <h3>操作</h3>
+  <button id="ping" class="ow-button" type="button" disabled>测试连接</button>
+  <button id="count" class="ow-button" type="button" disabled>计数加一</button>
+  <div id="result" class="ow-note" hidden></div>
+
+  <button id="apps" class="ow-row" type="button" disabled>
+    <span class="ow-row-main">
+      <span class="ow-row-title">应用列表</span>
+      <span id="appsSub" class="ow-row-sub">读取中</span>
+    </span>
+  </button>
+  <button id="manage" class="ow-row" type="button">
+    <span class="ow-row-main"><span class="ow-row-title">管理与更新</span></span>
+  </button>
+</main>
+
+<main id="appsPage" hidden>
+  <h2>应用列表</h2>
+  <p id="appsHint"></p>
+  <div id="appList"></div>
+</main>
+</body>
+</html>
