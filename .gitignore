@@ -20,7 +20,7 @@ watchworkshop-dev-signing.properties
 local.properties
 /work/
 /logs/
-/shared-qq/dist/
+/shared-java/dist/
 /AGENTS.md
 /HANDOFF*.md
 /docs/verification-v0.2/

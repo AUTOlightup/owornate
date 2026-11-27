@@ -30,7 +30,7 @@ settings get system owornate_hide_public.dev.owornate.hide
 
 使用 `Settings.System.getString(resolver, key)` 读取，使用 `ContentObserver` 监听 `Settings.System.getUriFor(key)`。先注册监听再读取一次当前状态，变化后重新读取，不依赖回调次数。读取不需要写设置权限。消费者自行选择发布者；多个发布者之间不默认执行 OR 合并。
 
-完整的独立读取器源码见 [PublicHideState.java](../shared-qq/shared-java/dev/owornate/shared/PublicHideState.java)，可直接编译进消费者，不依赖管理器 SDK。它在平台解析前校验标准 JSON、重复键、字段类型及版本字面量 `1`，避免 Android 宽松解析或 `optInt` 类型转换把无效状态当成显示。以下示例读取一键隐藏发布者：
+完整的独立读取器源码见 [PublicHideState.java](../shared-java/dev/owornate/shared/PublicHideState.java)，可直接编译进消费者，不依赖管理器 SDK。它在平台解析前校验标准 JSON、重复键、字段类型及版本字面量 `1`，避免 Android 宽松解析或 `optInt` 类型转换把无效状态当成显示。以下示例读取一键隐藏发布者：
 
 ```java
 import dev.owornate.shared.PublicHideState;

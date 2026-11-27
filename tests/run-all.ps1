@@ -57,8 +57,7 @@ Invoke-Suite 'node-syntax' {
         'plugins/launcher/capture/hook.js',
         'plugins/hide/hooks/launcher.js',
         'plugins/hide/hooks/settings.js',
-        'plugins/hide/hooks/systemui.js',
-        'shared-qq/systemui/qq-hook.js'
+        'plugins/hide/hooks/systemui.js'
     )
     foreach ($rel in $hooks) {
         & node --check (Join-Path $project $rel)
@@ -162,10 +161,10 @@ try {
     }
 }
 
-# 6) shared-qq consumer tests
-Invoke-Suite 'shared-qq/scripts/test.ps1' {
+# 6) shared-java public hide-state reader tests
+Invoke-Suite 'shared-java/scripts/test.ps1' {
     $global:LASTEXITCODE = 0
-    & (Join-Path $project 'shared-qq/scripts/test.ps1') -JdkHome $JdkHome -JsonJar $JsonJar -EvidenceRoot (Join-Path $BuildRoot 'shared-qq')
+    & (Join-Path $project 'shared-java/scripts/test.ps1') -JdkHome $JdkHome -JsonJar $JsonJar -EvidenceRoot (Join-Path $BuildRoot 'shared-java')
 }
 
 Write-Host ''

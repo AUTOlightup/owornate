@@ -57,9 +57,9 @@ foreach($name in $entry.Keys){
 }
 # Source allowlist excludes raw probes, root screenshots, build output and signing data.
 # Release-document screenshots remain with the historical validation records that cite them.
-foreach($dir in @('src','res','assets','tests','standalone','widget-host','capture','plugins','plugin-page','shared-qq')){
+foreach($dir in @('src','res','assets','tests','standalone','widget-host','capture','plugins','plugin-page','shared-java')){
     Get-ChildItem -LiteralPath (Join-Path $project $dir) -File -Recurse -Force |
-        Where-Object {$_.Extension -notin @('.pyc','.pyo') -and $_.FullName -notmatch '[\\/]__pycache__[\\/]' -and $_.FullName -notmatch '[\\/]shared-qq[\\/]dist[\\/]'} |
+        Where-Object {$_.Extension -notin @('.pyc','.pyo') -and $_.FullName -notmatch '[\\/]__pycache__[\\/]' -and $_.FullName -notmatch '[\\/]shared-java[\\/]dist[\\/]'} |
         ForEach-Object {$target=Join-Path $source $_.FullName.Substring($project.Length+1);New-Item -ItemType Directory -Force -Path (Split-Path -Parent $target)|Out-Null;Copy-Item -LiteralPath $_.FullName -Destination $target}
 }
 foreach($name in @('AndroidManifest.xml','build.ps1','release-manage.ps1','deploy-theme-helper.ps1','setup-readonly.ps1','make-release.ps1','LICENSE','.gitignore','.gitattributes')){Copy-Item -LiteralPath (Join-Path $project $name) -Destination $source}
@@ -69,9 +69,9 @@ foreach($name in @('PLUGIN-DEVELOPMENT.md','PLUGIN-QUICKSTART.md','PLUGIN-PAGES.
     Copy-Item -LiteralPath "$project/docs/$name" -Destination "$bundle/docs/$name"
 }
 # Keep the independent hide-v1 reader available offline in the Windows bundle.
-$readerDirectory=Join-Path $bundle 'shared-qq/shared-java/dev/owornate/shared'
+$readerDirectory=Join-Path $bundle 'shared-java/dev/owornate/shared'
 New-Item -ItemType Directory -Path $readerDirectory -Force|Out-Null
-Copy-Item -LiteralPath "$project/shared-qq/shared-java/dev/owornate/shared/PublicHideState.java" -Destination $readerDirectory
+Copy-Item -LiteralPath "$project/shared-java/dev/owornate/shared/PublicHideState.java" -Destination $readerDirectory
 # Windows users get the packages; implementation sources live in the source archive/tag.
 $guidePath=Join-Path $bundle 'docs/PLUGIN-DEVELOPMENT.md'
 $guideText=[IO.File]::ReadAllText($guidePath,[Text.Encoding]::UTF8)

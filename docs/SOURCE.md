@@ -6,7 +6,7 @@
 
 在维护项目中运行 `make-release.ps1`，以白名单导出 `owornate-source/`。该目录是准备提交 GitHub 的源码树。不要直接提交完整开发目录。
 
-白名单包含 `src/`、`res/`、`assets/`、`tests/`、`standalone/`、`widget-host/`、`capture/`、`plugins/`、`plugin-page/`、`shared-qq/`，以及 `runtime-helper/native-src/`、`runtime-helper/vendor/`、必要构建/安装/打包脚本、LICENSE、Git 属性、许可证和公开文档。`shared-qq/dist/`、Python 缓存、开发交接、设备证据、签名和工作目录不导出。
+白名单包含 `src/`、`res/`、`assets/`、`tests/`、`standalone/`、`widget-host/`、`capture/`、`plugins/`、`plugin-page/`、`shared-java/`，以及 `runtime-helper/native-src/`、`runtime-helper/vendor/`、必要构建/安装/打包脚本、LICENSE、Git 属性、许可证和公开文档。`shared-java/dist/`、Python 缓存、开发交接、设备证据、签名和工作目录不导出。
 
 功能包与源码的职责如下：
 
@@ -14,7 +14,7 @@
 - `launcher-v1`：用户信任的 Launcher Hook，可使用第三方 safeID。
 - `app-v1`：包内离线页面、配置和清单声明的操作，可选 Launcher、设置和 SystemUI Hook。
 - `statePublisher: "hide-v1"`：开放隐藏状态；协议与读取示例见 [HIDE-STATE.md](HIDE-STATE.md)。
-- `shared-qq/`：现有共享消息消费者的维护源码与构建入口。它不属于隐藏 `.owo`，不作为独立 `.owo` 或 Setup 自动升级项交付。
+- `shared-java/`：开放隐藏状态的独立读取器源码（`PublicHideState.java`）及其纯 Java 测试，可直接编译进任意消费者。QQ 等消息消费者不在公开仓库内维护。
 
 自有 runtime v5 使用同一个 supervisor；已知共享 v14 使用保留基座的组合接口，不叠加第二套 supervisor，不直接覆盖复合 Hook。Hook 在系统进程内执行，无沙箱；格式与摘要校验不等于安全审计。
 
@@ -64,7 +64,7 @@ node ./tests/hide_launcher_hook_test.js
 node ./tests/hide_systemui_hook_test.js
 node ./tests/runtime_v5_test.js
 node ./tests/runtime_systemui_shared_test.js
-pwsh -File ./shared-qq/scripts/test.ps1 -JdkHome '<JDK>' -JsonJar '<org.json JAR>' -EvidenceRoot '<新证据目录>'
+pwsh -File ./shared-java/scripts/test.ps1 -JdkHome '<JDK>' -JsonJar '<org.json JAR>' -EvidenceRoot '<新证据目录>'
 ```
 
 测试脚本可能还需要 Git Bash、Python 或 ripgrep，按相应脚本参数提供。离线夹具不能证明 Android、Frida、MCU、实际通知或功耗行为通过。独立/共享环境、升级失败错误页、通知开关、消费者恢复和重启应分别记录；保留未完成项，见 [ACCEPTANCE.md](ACCEPTANCE.md)。
