@@ -40,7 +40,13 @@ function fixture(options) {
   activity.mDashBeanList = list;
   const onResume = function () { list.items = rows(); };
   const resume = function (...args) { return onResume.apply(this, args); };
-  resume.implementation = null;
+  let hooked = false;
+  let hookImpl = options.initialImplementation || null;
+  Object.defineProperty(resume, 'implementation', {
+    get() { return hookImpl; },
+    set(fn) { hooked = true; hookImpl = fn; }
+  });
+  let hookedAtChoose = null;
   const Settings = {
     getString: { overload: () => ({ call: (_s, _r, key) => settings.has(key) ? settings.get(key) : null }) },
     getUriFor: key => 'uri:' + key
@@ -59,7 +65,7 @@ function fixture(options) {
   const Java = {
     use: name => { if (!(name in classes)) throw new Error('unexpected ' + name); return classes[name]; },
     cast: v => v, retain: v => v,
-    choose(_name, cb) { if (options.open && cb.onMatch(activity) === 'stop') {} cb.onComplete(); },
+    choose(_name, cb) { hookedAtChoose = hooked; if (options.open && cb.onMatch(activity) === 'stop') {} cb.onComplete(); },
     scheduleOnMainThread: fn => fn(),
     registerClass: spec => ({ $new: () => ({ onChange: spec.methods.onChange.implementation }) })
   };
@@ -74,6 +80,7 @@ function fixture(options) {
   }));
   return {
     titles: () => list.items.map(r => r.title), live: () => live, files, adapterSets: () => adapterSets,
+    hookedAtChoose: () => hookedAtChoose,
     resume: () => resume.implementation.apply(activity, []),
     setState(value) { settings.set('owornate_hide_state', value); observers.forEach(o => o.observer.onChange(false)); }
   };
@@ -110,5 +117,16 @@ const short = ['蓝牙', '显示', '关于'];
   f.resume();
   eq(f.titles(), full, 'unreadable config leaves the page untouched');
   eq(/JSON|Unexpected|Expected/.test(f.live().error), true, 'and records the error');
+}
+{
+  // Frida 16: Java.choose must run before .implementation = and non-callable implementation getter must not break resume.
+  const f = fixture({
+    settings: { owornate_hide_state: '1' }, open: true,
+    initialImplementation: { handle: '0x1' }
+  });
+  eq(f.hookedAtChoose(), false, 'Java.choose runs before hooking onResume');
+  eq(f.titles(), short, 'initial open page filtered');
+  f.resume();
+  eq(f.titles(), short, 'onResume still works with non-callable Frida 16 implementation getter');
 }
 console.log('hide_settings_hook_test: OK (' + checks + ' checks)');

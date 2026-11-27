@@ -104,22 +104,22 @@ function refresh(activity) {
   writeLive();
 }
 
-function chain(method, wrap) {
-  const previous = method.implementation;
-  const next = typeof previous === 'function'
-    ? function (self, args) { return previous.apply(self, args); }
-    : function (self, args) { return method.apply(self, args); };
-  method.implementation = function () {
-    const self = this, args = arguments;
-    return wrap(self, args, function () { return next(self, args); });
-  };
-}
-chain(Main.onResume.overload(), function (self, _args, next) {
-  const result = next();
-  if (current === null || !current.equals(self)) current = Java.retain(self);
-  refresh(self);
-  return result;
+Java.choose('com.android.settings.heytap.SettingsMainActivity', {
+  onMatch: function (activity) {
+    if (current !== null) return 'stop';
+    current = Java.retain(activity);
+    return 'stop';
+  },
+  onComplete: function () {}
 });
+
+const onResume = Main.onResume.overload();
+onResume.implementation = function () {
+  const result = onResume.apply(this, arguments);
+  if (current === null || !current.equals(this)) current = Java.retain(this);
+  refresh(this);
+  return result;
+};
 
 // Hiding applies at once to the last resumed page (a page in the background is rebuilt by its
 // next onResume anyway). Restoring re-adds the rows on the next onResume: a page left open
@@ -142,14 +142,6 @@ resolver.registerContentObserver.overload('android.net.Uri', 'boolean', 'android
   .call(resolver, Settings.getUriFor(STATE_KEY), false,
     StateObserver.$new(Java.use('android.os.Handler').$new(Java.use('android.os.Looper').getMainLooper())));
 
-Java.choose('com.android.settings.heytap.SettingsMainActivity', {
-  onMatch: function (activity) {
-    if (current !== null) return 'stop';
-    current = Java.retain(activity);
-    return 'stop';
-  },
-  onComplete: function () {}
-});
 Java.scheduleOnMainThread(function () {
   // Injection into an already-open page: remove its live rows now.
   if (current !== null) refresh(current);

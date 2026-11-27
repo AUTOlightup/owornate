@@ -57,6 +57,7 @@ final class PluginUpgradeIntegrationTest {
         }
 
         runGroup("shell enabled rejects upgrade", PluginUpgradeIntegrationTest::shellEnabledRejected);
+        runGroup("repository singleton cache", PluginUpgradeIntegrationTest::repositorySingletonCache);
         runGroup("disabled shell upgrades", PluginUpgradeIntegrationTest::disabledShellUpgrades);
         runGroup("failed new status rolls back", PluginUpgradeIntegrationTest::shellStatusFailureRollsBack);
         runGroup("app state mismatch rolls back and consumes review", PluginUpgradeIntegrationTest::appStateMismatchRollsBack);
@@ -71,6 +72,16 @@ final class PluginUpgradeIntegrationTest {
         if (!failures.isEmpty()) {
             throw new AssertionError(failures.size() + " groups failed: " + failures);
         }
+    }
+
+    private static void repositorySingletonCache() throws Exception {
+        Context a1 = newCase("repo-cache-a");
+        Context a2 = new Context(a1.getFilesDir());
+        Context b = newCase("repo-cache-b");
+        check(ExternalPlugins.repository(a1) == ExternalPlugins.repository(a2),
+                "same root returns same PluginRepository monitor");
+        check(ExternalPlugins.repository(a1) != ExternalPlugins.repository(b),
+                "distinct roots return distinct PluginRepository instances");
     }
 
     private static void shellEnabledRejected() throws Exception {

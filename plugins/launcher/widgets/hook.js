@@ -97,6 +97,18 @@ Java.perform(function () {
       }
     }
 
+    let seen = 0;
+    Java.choose('com.heytap.wearable.launcher.quickcenter.view.QuickCenterView', {
+      onMatch: function (v) {
+        if (seen++) return;
+        const kept = Java.retain(v);
+        Java.scheduleOnMainThread(function () {
+          try { apply(kept, 'attach'); } catch (e) { qerr(e); } finally { kept.$dispose(); }
+        });
+      },
+      onComplete: function () { qlog('existing QuickCenterView=' + seen); }
+    });
+
     function hookShow(name) {
       const m = QCV[name].overload();
       m.implementation = function () {
@@ -106,18 +118,6 @@ Java.perform(function () {
     }
     hookShow('onViewStartShowing');
     hookShow('onViewAllShow');
-
-    let seen = 0;
-    Java.choose('com.heytap.wearable.launcher.quickcenter.view.QuickCenterView', {
-      onMatch: function (v) {
-        if (seen++) return;
-        const kept = Java.retain(v);
-        Java.scheduleOnMainThread(function () {
-          try { apply(kept, 'attach'); } catch (e) { qerr(e); }
-        });
-      },
-      onComplete: function () { qlog('existing QuickCenterView=' + seen); }
-    });
     qlog('hide-breeno ready');
   } catch (e) {
     qlog('hide-breeno unavailable: ' + e);

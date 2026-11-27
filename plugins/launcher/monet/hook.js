@@ -61,6 +61,12 @@
         });
       }
 
+      let found = 0;
+      Java.choose('e.e.c.b.u.h.G', {
+        onMatch: function (g) { if (found++ === 0) bind(g); },
+        onComplete: function () {}
+      });
+
       const render = G.a.overload('java.util.concurrent.CopyOnWriteArrayList');
       render.implementation = function (list) {
         const result = render.call(this, list);
@@ -103,11 +109,6 @@
 
       Java.scheduleOnMainThread(function () {
         try { ensure(); } catch (error) { report(error); }
-      });
-      let found = 0;
-      Java.choose('e.e.c.b.u.h.G', {
-        onMatch: function (g) { if (found++ === 0) bind(g); },
-        onComplete: function () {}
       });
       if (typeof rpc !== 'undefined') {
         rpc.exports = Object.assign(rpc.exports || {}, {

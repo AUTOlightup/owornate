@@ -3,14 +3,29 @@ package dev.codex.watchworkshop;
 import android.content.Context;
 import android.content.SharedPreferences;
 import java.io.File;
+import java.io.IOException;
+import java.util.HashMap;
 import java.util.Map;
 
 /** 外部插件只从应用私有安装目录执行；没有 exported shell/路径执行入口。 */
 final class ExternalPlugins {
+    private static final Map<String, PluginRepository> REPOSITORIES = new HashMap<>();
+
     private ExternalPlugins() {}
 
     static PluginRepository repository(Context context) {
-        return new PluginRepository(new File(context.getApplicationContext().getFilesDir(), "plugins"));
+        File root = new File(context.getApplicationContext().getFilesDir(), "plugins");
+        String key;
+        try { key = root.getCanonicalPath(); }
+        catch (IOException e) { key = root.getAbsolutePath(); }
+        synchronized (REPOSITORIES) {
+            PluginRepository repo = REPOSITORIES.get(key);
+            if (repo == null) {
+                repo = new PluginRepository(root);
+                REPOSITORIES.put(key, repo);
+            }
+            return repo;
+        }
     }
 
     static boolean run(Context context, String id, String action, Map<String, String> config) throws Exception {
