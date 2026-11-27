@@ -61,8 +61,11 @@ function Init-Bundle {
 function Invoke-Action([string]$root,[string]$mode,[string]$action,[bool]$expectFail=$false,[string]$connection='FAKEWATCH001'){
     $env:FAKE_ADB_ROOT=$root
     $env:FAKE_SETUP_MODE=$mode
+    $saved=$ErrorActionPreference
+    $ErrorActionPreference='Continue'
     $output=& $hostExe -NoProfile -ExecutionPolicy Bypass -File $testScript -Action $action -Serial $connection -Adb $fakeExe -BundleRoot $bundle 2>&1
     $code=$LASTEXITCODE
+    $ErrorActionPreference=$saved
     if($expectFail){Assert ($code -ne 0) ('expected '+$action+' failure but exited 0: '+($output -join ' | '))}else{Assert ($code -eq 0) ($action+' failed: '+($output -join ' | '))}
     return ($output -join [Environment]::NewLine)
 }
@@ -294,7 +297,7 @@ class FakeAdb
     [System.Management.Automation.Language.Parser]::ParseFile($releaseSource,[ref]$tokens,[ref]$errors)|Out-Null
     Assert ($errors.Count -eq 0) ('release-manage parse failed: '+($errors.Message -join '; '))
     $shim=@'
-$script:OwornateRealFileHash=Get-Command Microsoft.PowerShell.Utility\Get-FileHash -CommandType Cmdlet
+$script:OwornateRealFileHash=Get-Command Microsoft.PowerShell.Utility\Get-FileHash
 function Get-FileHash {
     param([string]$LiteralPath,[string]$Algorithm='SHA256')
     if($LiteralPath -match '[\\/]payload[\\/]frida-inject$'){return [pscustomobject]@{Path=$LiteralPath;Algorithm=$Algorithm;Hash='e865f8746cee97761af50a31528315baf14cc047eedd35242f30a744b91d25ea'}}
@@ -309,7 +312,7 @@ function Start-Sleep { param([int]$Milliseconds=0,[int]$Seconds=0) }
     $testText=$testText.Replace($needle,$needle+[Environment]::NewLine+$shim)
     [IO.File]::WriteAllText($testScript,$testText,[Text.UTF8Encoding]::new($true))
     if(Test-Path -LiteralPath $legacy){
-        $parse='$t=$null;$e=$null;[System.Management.Automation.Language.Parser]::ParseFile("'+$testScript+'",[ref]$t,[ref]$e)|Out-Null;if($e.Count){$e|ForEach-Object{Write-Output $_.Message};exit 1}'
+        $parse='$t=$null;$e=$null;[System.Management.Automation.Language.Parser]::ParseFile('''+$testScript+''',[ref]$t,[ref]$e)|Out-Null;if($e.Count){$e|ForEach-Object{Write-Output $_.Message};exit 1}'
         & $legacy -NoProfile -Command $parse | Out-Null
         Assert ($LASTEXITCODE -eq 0) 'packaged release-manage does not parse under Windows PowerShell 5.1'
     }

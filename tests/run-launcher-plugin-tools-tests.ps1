@@ -110,7 +110,7 @@ if ($shippedFiles.Count -ne 4) { throw 'Release must include monet, widgets, cap
 $hideManifest = Get-Content -LiteralPath (Join-Path $tools 'hide/plugin.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $hideFile = Join-Path $shipped ('hide-' + $hideManifest.versionName + '.owo')
 $hideNames = (Get-ZipNames $hideFile) -join ','
-if ($hideNames -ne 'control.sh,hooks/launcher.js,hooks/settings.js,page/app.js,page/index.html,page/style.css,plugin.json') {
+if ($hideNames -ne 'control.sh,hooks/launcher.js,hooks/settings.js,hooks/systemui.js,page/app.js,page/index.html,page/style.css,plugin.json') {
     throw "hide package files wrong: $hideNames"
 }
 $catalogFile = Join-Path $BuildRoot 'shipped-updates.json'

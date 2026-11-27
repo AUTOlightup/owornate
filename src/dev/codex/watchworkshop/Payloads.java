@@ -17,7 +17,7 @@ import java.util.HashSet;
  */
 final class Payloads {
     /** root 脚本看到的本应用私有 files 目录。 */
-    static final String FILES = "/data/user/0/dev.codex.watchworkshop/files/";
+    static final String FILES = RuntimeErrors.FILES_DIR;
 
     private static final HashSet<String> prepared = new HashSet<>();
 

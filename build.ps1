@@ -434,11 +434,45 @@ foreach($scriptName in @('module-manage.sh','runtime-core.js','runtime-commit.js
 }
 Copy-Item -LiteralPath $Manifest -Destination $stageManifest -Force
 Copy-Item -LiteralPath $ResDir -Destination $stageInput -Recurse -Force
-Copy-Item -LiteralPath $AssetsDir -Destination $stageInput -Recurse -Force
-# Historical payloads remain in the source checkout for compatibility tests, not in new APKs.
-foreach($legacy in @('runtime-hook.js','theme.jar','hook.js','monet-service.sh')){
-    $stagedLegacy=Join-Path $stageAssets ('monet/'+$legacy)
-    if(Test-Path -LiteralPath $stagedLegacy){Remove-Item -LiteralPath $stagedLegacy -Force}
+New-Item -ItemType Directory -Force -Path $stageAssets | Out-Null
+
+# 仅复制白名单内的资产目录与文件，避免遗留或测试文件打进 APK。
+$allowedAssets = @(
+    'capture/capture.sh',
+    'monet/module-manage.sh',
+    'monet/runtime-commit.js',
+    'monet/runtime-core.js',
+    'monet/runtime-manage.sh',
+    'monet/runtime-service.sh',
+    'monet/settings-commit.js',
+    'monet/settings-core.js',
+    'monet/systemui-commit.js',
+    'monet/systemui-core.js',
+    'plugin-page/base.css',
+    'plugin-page/bridge.js',
+    'widget-host/WatchHide-Launcher-Hook-v13.js',
+    'widget-host/WatchHide-Launcher-Hook-v14.js',
+    'widget-host/widget-manage.sh'
+)
+foreach ($rel in $allowedAssets) {
+    $srcFile = Join-Path $AssetsDir $rel
+    if (-not (Test-Path -LiteralPath $srcFile -PathType Leaf)) { throw ('缺少白名单资产: ' + $rel) }
+    $dstFile = Join-Path $stageAssets $rel
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dstFile) | Out-Null
+    Copy-Item -LiteralPath $srcFile -Destination $dstFile -Force
+}
+$stageLicenses = Join-Path $stageAssets 'licenses'
+New-Item -ItemType Directory -Force -Path $stageLicenses | Out-Null
+foreach ($lic in $licenseAssetFiles) {
+    Copy-Item -LiteralPath $lic.FullName -Destination (Join-Path $stageLicenses $lic.Name) -Force
+}
+$expectedAssets = @($allowedAssets) + @($licenseAssetFiles | ForEach-Object { 'licenses/' + $_.Name })
+$actualAssets = @(Get-ChildItem -LiteralPath $stageAssets -File -Recurse | ForEach-Object {
+    $_.FullName.Substring($stageAssets.Length + 1).Replace('\', '/')
+} | Sort-Object)
+$unexpectedAssets = @($actualAssets | Where-Object { $expectedAssets -notcontains $_ })
+if ($unexpectedAssets.Count -gt 0) {
+    throw ('发现未列入白名单的资产: ' + ($unexpectedAssets -join ', '))
 }
 
 # ---------------------------------------------------------------------------

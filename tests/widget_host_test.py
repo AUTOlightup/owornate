@@ -58,7 +58,7 @@ with tempfile.TemporaryDirectory(prefix='widget-host-', dir=work) as scratch:
     shutil.copyfile(project / 'widget-host' / 'WatchHide-Launcher-Hook-v13.js', source / 'WatchHide-Launcher-Hook-v13.js')
     shutil.copyfile(project / 'widget-host' / 'WatchHide-Launcher-Hook-v13.js', base / 'hook.js')
     shutil.copyfile(project / 'widget-host' / 'WatchHide-Launcher-Hook-v10.js', root / 'hook-v10.js')
-    shutil.copyfile(project / 'assets' / 'monet' / 'theme.jar', root / 'shared-theme.jar')
+    shutil.copyfile(project / 'plugins/launcher/monet/theme.jar', root / 'shared-theme.jar')
     (base / 'watchhide-bootstrap.sh').write_text('#!/bin/sh\necho supervisor_pid=123\n', encoding='utf-8', newline='\n')
     (proc / 'cmdline').write_bytes(b'com.heytap.wearable.launcher' + b'\0' * 48)
     (root / 'pid').write_text('424242\n', encoding='utf-8', newline='\n')
@@ -385,7 +385,7 @@ with tempfile.TemporaryDirectory(prefix='widget-host-', dir=work) as scratch:
     for file in ('runtime-core.js', 'runtime-commit.js', 'settings-core.js', 'settings-commit.js',
                  'systemui-core.js', 'systemui-commit.js'):
         shutil.copyfile(project / 'standalone' / file, h14 / 'monet' / file)
-    shutil.copyfile(project / 'assets/monet/theme.jar', h14 / 'shared-theme.jar')
+    shutil.copyfile(project / 'plugins/launcher/monet/theme.jar', h14 / 'shared-theme.jar')
     hide_hook = b'// hide launcher payload\nplugin.ok = 1;'
     hide_settings = b'// hide settings payload\nplugin.settings = 1;\n'
     (h14 / 'monet/plugins' / HIDE / 'hook.js').write_bytes(hide_hook)
@@ -409,7 +409,7 @@ with tempfile.TemporaryDirectory(prefix='widget-host-', dir=work) as scratch:
 
     write14('id', 'echo 0\n')
     write14('getprop', 'case "$1" in\nro.product.model) echo OW20W1;;\nro.build.display.id) echo OW20W1_11_A.92;;\nesac\n')
-    write14('pidof', 'case "$1" in\ncom.heytap.wearable.launcher) cat "$SIM_ROOT/pid";;\ncom.android.settings) cat "$SIM_ROOT/spid" 2>/dev/null;;\nesac\nexit 0\n')
+    write14('pidof', 'case "$1" in\ncom.heytap.wearable.launcher) [ -s "$SIM_ROOT/pid" ] && cat "$SIM_ROOT/pid" || exit 1;;\ncom.android.settings) [ -s "$SIM_ROOT/spid" ] && cat "$SIM_ROOT/spid" || exit 1;;\n*) exit 1;;\nesac\n')
     write14('sleep', 'exit 0\n')
     write14('chown', 'exit 0\n')
     write14('am', 'echo "am $*" >> "$SIM_ROOT/actions"\n')

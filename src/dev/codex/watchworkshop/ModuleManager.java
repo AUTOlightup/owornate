@@ -347,34 +347,11 @@ final class ModuleManager {
         }
     }
 
-    private static String firstLine(String value) {
-        int end = value.indexOf('\n');
-        return (end < 0 ? value : value.substring(0, end)).trim();
-    }
+    private static String firstLine(String value) { return RuntimeErrors.firstLine(value); }
 
     private static boolean oneOf(String value, String... allowed) {
-        for (String item : allowed) if (item.equals(value)) return true;
-        return false;
+        return RuntimeErrors.oneOf(value, allowed);
     }
 
-    private static String message(String code) {
-        if (code.contains("PLUGIN_REQUIRED")) return "请先在本地插件中导入所需功能包；迁移旧运行组件需备齐原已安装功能的包";
-        if (code.contains("PLUGIN_INVALID")) return "插件载荷不完整，请重新导入对应插件包";
-        if (code.contains("SETUP_REQUIRED") || code.contains("ROOT_REQUIRED")) {
-            return "首次部署未完成，请用电脑部署管理器一次";
-        }
-        if (code.contains("DEVICE_UNSUPPORTED")) return "当前仅适配 OPPO Watch 2 46mm / A.92";
-        if (code.contains("OWN_REQUIRED")) return "共享运行组件不能单独卸载，可停用莫奈";
-        if (code.contains("SHARED_RUNTIME")) return "现有共享组件不能单独安装或卸载";
-        if (code.contains("UNKNOWN_FILES")) return "发现其他组件文件，安装已停止";
-        if (code.contains("FOREIGN_RUNTIME")) return "表盘已有其他运行组件，无法安装第二套莫奈";
-        if (code.contains("PAYLOAD_INVALID")) return "安装文件不完整，请重新安装管理器 APK";
-        if (code.contains("UPDATE_REQUIRED")) return "组件需要先更新";
-        if (code.contains("START_FAILED") || code.contains("NOT_READY")) {
-            return "组件已安装，启动失败。请点启用重试";
-        }
-        return "功能操作未完成，请刷新后重试（"
-                + code.replace('\n', ' ').substring(0, Math.min(code.length(), 100))
-                + "）";
-    }
+    private static String message(String code) { return RuntimeErrors.moduleMessage(code); }
 }

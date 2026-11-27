@@ -14,7 +14,7 @@ import java.util.Map;
  * 失败报告，不把保存的意图当成已经生效。共享 WatchHide 环境需按迁移方案处理，这里拒绝部署。</p>
  */
 final class AppHooks {
-    private static final String CONTROL = "/data/user/0/dev.codex.watchworkshop/files/monet/runtime-manage.sh";
+    private static final String CONTROL = RuntimeErrors.RUNTIME_CONTROL;
     private static final java.util.List<String> ACTIONS = Arrays.asList(
             "kind", "status", "fresh", "install", "enable", "disable", "update", "uninstall");
 
@@ -115,7 +115,7 @@ final class AppHooks {
     /** Own runtime (v5) and a migrated shared v14 environment both accept resident components. */
     private static boolean deployable(String kind) { return kind.equals("own") || kind.equals("shared"); }
 
-    private static final String WIDGET = "/data/user/0/dev.codex.watchworkshop/files/widget-host/widget-manage.sh";
+    private static final String WIDGET = RuntimeErrors.WIDGET_CONTROL;
 
     /**
      * Routes to runtime-manage.sh in the own environment, or to widget-manage.sh's
@@ -140,18 +140,10 @@ final class AppHooks {
 
     private static String exec(AdbClient adb, String command) throws IOException {
         String output = adb.shell("sh " + command, 45000).trim();
-        if (adb.exitCode() != 0) throw new IOException(output.isEmpty() ? "运行组件操作未完成" : message(output));
-        int line = output.lastIndexOf('\n');
-        return line < 0 ? output : output.substring(line + 1).trim();
-    }
-
-    private static String message(String output) {
-        if (output.contains("SHARED_RUNTIME")) return "当前是共享运行环境，不能部署驻留组件";
-        if (output.contains("SHARED_V13")) return "共享运行环境仍是 v13，需先升级到 v14";
-        if (output.contains("SETUP_REQUIRED")) return "请先完成管理器基础部署";
-        if (output.contains("START_UNCONFIRMED")) return "驻留组件启动未确认";
-        if (output.contains("PLUGIN_REQUIRED") || output.contains("PLUGIN_INVALID")) return "插件组件文件缺失或无效";
-        return "运行组件操作失败：" + output.substring(0, Math.min(output.length(), 200));
+        if (adb.exitCode() != 0) {
+            throw new IOException(output.isEmpty() ? "运行组件操作未完成" : RuntimeErrors.appHookMessage(output));
+        }
+        return RuntimeErrors.lastLine(output);
     }
 
     static void prepare(Context context) throws IOException { ModuleManager.prepare(context); }

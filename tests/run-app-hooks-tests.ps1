@@ -18,7 +18,7 @@ $java = Join-Path $JdkHome 'bin/java.exe'
 $package = Join-Path $BuildRoot ('hide-' + [Guid]::NewGuid().ToString('N') + '.owo')
 & (Join-Path $project 'plugins/pack-plugin.ps1') -PluginDirectory (Join-Path $project 'plugins/hide') -OutputFile $package | Out-Null
 
-$sources = @('PluginManifest', 'PluginRepository', 'PluginRunner', 'AppHooks') |
+$sources = @('PluginManifest', 'PluginRepository', 'PluginRunner', 'AppHooks', 'RuntimeErrors') |
     ForEach-Object { Join-Path $project ('src/dev/codex/watchworkshop/' + $_ + '.java') }
 $sources += @(
     (Join-Path $PSScriptRoot 'launcher-stubs/android/content/Context.java'),

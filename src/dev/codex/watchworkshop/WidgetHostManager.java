@@ -380,33 +380,12 @@ final class WidgetHostManager {
     }
 
     private static boolean oneOf(String value, String... allowed) {
-        for (String item : allowed) if (item.equals(value)) return true;
-        return false;
+        return RuntimeErrors.oneOf(value, allowed);
     }
 
     private static long bootTime() {
         return System.currentTimeMillis() - SystemClock.elapsedRealtime();
     }
 
-    private static String message(String result) {
-        if (result.contains("PLUGIN_REQUIRED")) return "请先在本地插件中导入所需功能包；迁移旧运行组件需备齐原已安装功能的包";
-        if (result.contains("PLUGIN_INVALID")) return "插件载荷不完整，请重新导入对应插件包";
-        if (result.contains("OWN_REQUIRED")) {
-            return "共享运行组件不能单独卸载；小组件开关由共享组件管理";
-        }
-        if (result.contains("SHARED_REQUIRED")) return "需要适配的共享运行组件；当前环境暂不支持接入";
-        if (result.contains("ROOT_REQUIRED")) return "本机授权未完成，请先完成管理器首次部署";
-        if (result.contains("DEVICE_UNSUPPORTED")) return "当前仅适配 OPPO Watch 2 46mm / A.92";
-        if (result.contains("SUPERVISOR_REQUIRED")) return "原有启动服务未运行，请先恢复共享运行组件";
-        if (result.contains("START_UNCONFIRMED") || result.contains("NOT_READY")) {
-            return "模块文件已保存，启动未确认；请重新接入恢复";
-        }
-        if (result.contains("BACKUP_MISMATCH")) return "原组件备份不匹配，未替换运行文件";
-        if (result.contains("KEEP_UNAVAILABLE")) return "后台保活修复未完成，请检查系统权限后重试";
-        if (result.contains("CAPTURE_SETTING_FAILED")) return "截屏录屏模块开关未保存，请重试";
-        if (result.contains("MODULE_DISABLED")) return "该功能已停用，请先启用";
-        if (result.contains("UPDATE_REQUIRED")) return "运行组件版本需要更新";
-        if (result.contains("MODULE_NOT_INSTALLED")) return "该功能尚未安装";
-        return "接入未完成，请检查首次授权或重新读取状态";
-    }
+    private static String message(String result) { return RuntimeErrors.widgetMessage(result); }
 }
