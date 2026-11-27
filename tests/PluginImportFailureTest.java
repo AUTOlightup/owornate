@@ -13,11 +13,10 @@ import java.util.Arrays;
 import java.util.Deque;
 import java.util.List;
 import java.util.Map;
-import java.util.LinkedHashMap;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
-/** Production failure callback with a real repository and a deterministic UI queue. */
+/** Production {@link PluginImportState} with a real repository and a deterministic UI queue. */
 final class PluginImportFailureTest {
     private static final String ID = "dev.example.import-failure";
     private static int checks;
@@ -78,6 +77,7 @@ final class PluginImportFailureTest {
         ui.drain();
         check(ui.pending != null && ui.pendingToken.equals(candidate.token), "preflight rejection keeps valid review");
         check(ui.importError.equals(failure.getMessage()), "preflight failure retained");
+        check(!ui.previewError.isEmpty(), "preview problem precomputed off UI thread");
         check(ui.notice.isEmpty(), "valid review does not ask for another file");
         check(repository.pending(candidate.token) != null, "valid staged bytes not deleted");
         check(repository.load(ID).versionCode == 1, "installed package not changed");
@@ -131,7 +131,7 @@ final class PluginImportFailureTest {
         check(ui.pending != null && ui.importError.equals("preflight rejected"), "same valid review retains preflight error after resume");
         PluginRepository.Pending next = stage(repository, 2);
         ui.pendingToken = next.token; ui.load(); ui.drain();
-        check(ui.pending != null && ui.importError.isEmpty(), "new review hides the previous attempt's error");
+        check(ui.pending != null && ui.importError.isEmpty() && ui.previewError.isEmpty(), "new review hides the previous attempt's error");
     }
 
     private static PluginRepository installed(Path root) throws Exception {
@@ -187,21 +187,8 @@ final class PluginImportFailureTest {
 
         interface Work<T> { T run() throws Exception; }
         interface Done<T> { void finished(T value, Exception failure); }
-        static final class DeviceQueues { static final Object GENERAL = new Object(); }
-        enum Action { REFRESH }
-        Context getApplicationContext() { return context; }
-        boolean packageOnly() { return manifest != null && manifest.app(); }
-        boolean launcher() { return false; }
-        Object settingsIntent(Ui ui, PluginManifest manifest) { return null; }
-        void startActivity(Object intent) { redirects++; }
-        void finish() { finishes++; }
-        void runLauncher(Action action) { throw new AssertionError("unexpected launcher action"); }
-        void run(String action, Object config) {
-            check(action.equals("status"), "load may only refresh status");
-            statusReads++; error = ""; notice = "";
-        }
 
-        <T> void inBackground(Object ignored, Work<T> work, Done<T> done) {
+        <T> void inBackground(Work<T> work, Done<T> done) {
             queue.add(() -> {
                 T value = null;
                 Exception failure = null;
@@ -211,16 +198,70 @@ final class PluginImportFailureTest {
         }
 
         void drain() { while (!queue.isEmpty()) queue.remove().run(); }
-        String message(Exception e) { return e.getMessage(); }
+
         void render() {
             renders++;
-            if (pending != null) {
-                try { repository.upgradeFrom(pending); }
-                catch (Exception e) { previewError = e.getMessage(); }
+            if (pending != null && previewError.isEmpty()) {
+                // Only inspect if render was called directly without background load/reconcile (stale case).
+                previewError = PluginImportState.inspectPending(repository, pending).upgradeProblem;
             }
         }
 
-        /* PRODUCTION_FAILURE_HANDLER */
-        /* PRODUCTION_LOAD_HANDLER */
+        void failedImport(PluginRepository.Pending accepted, Exception failure) {
+            inBackground(() -> PluginImportState.reconcileFailure(repository, accepted, failure), (outcome, problem) -> {
+                busy = false;
+                if (problem != null) {
+                    pending = null;
+                    previewError = "";
+                    pendingToken = "";
+                    error = "";
+                    importError = PluginImportState.message(failure) + "\n" + PluginImportState.message(problem);
+                    notice = "请重新选择插件包后重试。";
+                } else {
+                    pending = outcome.remaining;
+                    previewError = outcome.preview.upgradeProblem;
+                    pendingToken = outcome.pendingToken;
+                    error = "";
+                    importError = outcome.importError;
+                    notice = outcome.notice;
+                }
+                render();
+            });
+        }
+
+        void load() {
+            busy = true;
+            configurationLoaded = false;
+            renders++;
+            inBackground(() -> {
+                String storedImportError = ExternalPlugins.importFailure(context, selected, pendingToken);
+                return PluginImportState.load(repository, selected, pendingToken, storedImportError);
+            }, (result, problem) -> {
+                busy = false;
+                if (problem != null) {
+                    error = PluginImportState.message(problem);
+                    confirmed = false;
+                    render();
+                    return;
+                }
+                plugins = result.plugins;
+                pending = result.pending;
+                previewError = result.preview.upgradeProblem;
+                if (pending == null) pendingToken = "";
+                manifest = result.manifest;
+                importError = result.importError;
+                if (PluginImportState.shouldRedirect(manifest != null && manifest.app(), managementOnly, pending, importError)) {
+                    redirects++;
+                    finishes++;
+                    return;
+                }
+                if (manifest != null) { config = result.config; configurationLoaded = true; }
+                error = result.pendingError;
+                render();
+                if (manifest != null && pending == null) {
+                    statusReads++; error = ""; notice = "";
+                }
+            });
+        }
     }
 }

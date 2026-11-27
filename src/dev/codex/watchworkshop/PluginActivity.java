@@ -27,6 +27,8 @@ public final class PluginActivity extends WatchActivity implements ModuleManagem
     private List<File> downloads = new ArrayList<>();
     private PluginManifest manifest;
     private PluginRepository.Pending pending;
+    private PluginManifest pendingPrevious;
+    private String pendingUpgradeProblem = "";
     private Map<String, String> config = new LinkedHashMap<>();
     private String selected = "", pendingToken = "", setting = "";
     private String error = "", operationError = "", notice = "";
@@ -121,21 +123,8 @@ public final class PluginActivity extends WatchActivity implements ModuleManagem
         render();
         android.content.Context app = getApplicationContext();
         inBackground(DeviceQueues.GENERAL, () -> {
-            Loaded result = new Loaded();
-            result.plugins = repository.list();
-            result.importError = ExternalPlugins.importFailure(app, selected, pendingToken);
-            if (!pendingToken.isEmpty()) {
-                try { result.pending = repository.pending(pendingToken); }
-                catch (RuntimeException missing) { result.pendingError = message(missing); }
-            }
-            if (!selected.isEmpty()) {
-                result.manifest = repository.load(selected);
-                if (result.manifest == null) throw new java.io.IOException("插件已移除，请返回列表");
-                result.config = result.manifest.runtime.equals(PluginManifest.LAUNCHER_RUNTIME)
-                        ? new LinkedHashMap<>()
-                        : repository.config(selected);
-            }
-            return result;
+            String storedImportError = ExternalPlugins.importFailure(app, selected, pendingToken);
+            return PluginImportState.load(repository, selected, pendingToken, storedImportError);
         }, (result, problem) -> {
             busy = false;
             if (problem != null) {
@@ -146,10 +135,11 @@ public final class PluginActivity extends WatchActivity implements ModuleManagem
             }
             plugins = result.plugins;
             pending = result.pending;
+            applyPreview(result.preview);
             if (pending == null) pendingToken = "";
             manifest = result.manifest;
             importError = result.importError;
-            if (packageOnly() && !managementOnly && pending == null && importError.isEmpty()) {
+            if (PluginImportState.shouldRedirect(packageOnly(), managementOnly, pending, importError)) {
                 startActivity(settingsIntent(this, manifest));
                 finish();
                 return;
@@ -164,13 +154,19 @@ public final class PluginActivity extends WatchActivity implements ModuleManagem
         });
     }
 
-    private static final class Loaded {
-        List<PluginManifest> plugins;
-        PluginRepository.Pending pending;
-        PluginManifest manifest;
-        Map<String, String> config;
-        String pendingError = "";
-        String importError = "";
+    private static final class Staged {
+        final PluginRepository.Pending pending;
+        final PluginImportState.Preview preview;
+
+        Staged(PluginRepository.Pending pending, PluginImportState.Preview preview) {
+            this.pending = pending;
+            this.preview = preview;
+        }
+    }
+
+    private void applyPreview(PluginImportState.Preview preview) {
+        pendingPrevious = preview == null ? null : preview.previous;
+        pendingUpgradeProblem = preview == null ? "" : preview.upgradeProblem;
     }
 
     private void pick() {
@@ -203,11 +199,13 @@ public final class PluginActivity extends WatchActivity implements ModuleManagem
         render();
         inBackground(DeviceQueues.GENERAL, () -> {
             if (pending != null) repository.cancel(pending);
-            return repository.stage(source.open());
+            PluginRepository.Pending staged = repository.stage(source.open());
+            return new Staged(staged, PluginImportState.inspectPending(repository, staged));
         }, (result, problem) -> {
             busy = false;
-            pending = result;
-            pendingToken = result == null ? "" : result.token;
+            pending = result == null ? null : result.pending;
+            applyPreview(result == null ? null : result.preview);
+            pendingToken = pending == null ? "" : pending.token;
             if (problem != null) error = message(problem);
             showDownloads = false;
             render();
@@ -226,6 +224,7 @@ public final class PluginActivity extends WatchActivity implements ModuleManagem
             if (problem != null) { failedImport(accepted, problem); return; }
             busy = false;
             pending = null;
+            applyPreview(null);
             pendingToken = "";
             resetDetailSections();
             selected = installed.id;
@@ -265,14 +264,25 @@ public final class PluginActivity extends WatchActivity implements ModuleManagem
     private void failedImport(PluginRepository.Pending accepted, Exception failure) {
         // A failed verifier rolls the old package back and consumes the candidate. A
         // preflight rejection leaves it staged. Re-read before rendering either state.
-        inBackground(DeviceQueues.GENERAL, () -> repository.pending(accepted.token), (remaining, problem) -> {
+        inBackground(DeviceQueues.GENERAL,
+                () -> PluginImportState.reconcileFailure(repository, accepted, failure),
+                (outcome, problem) -> {
             busy = false;
-            pending = remaining;
-            pendingToken = remaining == null ? "" : remaining.token;
-            error = "";
-            importError = message(failure);
-            if (problem != null) importError += "\n" + message(problem);
-            notice = remaining == null ? "请重新选择插件包后重试。" : "";
+            if (problem != null) {
+                pending = null;
+                applyPreview(null);
+                pendingToken = "";
+                error = "";
+                importError = message(failure) + "\n" + message(problem);
+                notice = "请重新选择插件包后重试。";
+            } else {
+                pending = outcome.remaining;
+                applyPreview(outcome.preview);
+                pendingToken = outcome.pendingToken;
+                error = "";
+                importError = outcome.importError;
+                notice = outcome.notice;
+            }
             render();
         });
     }
@@ -285,7 +295,7 @@ public final class PluginActivity extends WatchActivity implements ModuleManagem
             busy = false;
             if (problem != null) error = message(problem);
             else {
-                pending = null; pendingToken = ""; error = "";
+                pending = null; applyPreview(null); pendingToken = ""; error = "";
                 load();
                 return;
             }
@@ -489,12 +499,8 @@ public final class PluginActivity extends WatchActivity implements ModuleManagem
                 ui.value("插件", pending.manifest.name);
                 ui.value("版本", pending.manifest.versionName);
                 ui.value("标识", pending.manifest.id);
-                PluginManifest previous = null;
-                String upgradeProblem = "";
-                try {
-                    previous = repository.load(pending.manifest.id);
-                    if (previous != null) repository.upgradeFrom(pending);
-                } catch (Exception problem) { upgradeProblem = message(problem); }
+                PluginManifest previous = pendingPrevious;
+                String upgradeProblem = pendingUpgradeProblem;
                 if (previous != null) {
                     ui.value("当前版本", previous.versionName);
                     ui.note(pending.manifest.runtime.equals("launcher-v1")

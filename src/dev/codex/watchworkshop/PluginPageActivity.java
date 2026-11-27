@@ -71,8 +71,14 @@ public final class PluginPageActivity extends WatchActivity implements ModuleMan
     private WebView web;
     private WebMessagePort port;
     private int portGeneration;
-    private volatile int documentGeneration;
-    private boolean portWanted;
+    private final PluginPageErrorTracker pageTracker = new PluginPageErrorTracker(new PluginPageErrorTracker.Host() {
+        @Override public boolean isCurrentView(Object view) { return view == web; }
+        @Override public boolean isDestroyed() { return destroyed(); }
+        @Override public void onRenderHeader() { renderHeader(); }
+        @Override public void onShowFailure(String message) { showFailure(message); }
+        @Override public void onClosePort() { closePort(); }
+        @Override public void onOpenPort() { openPort(); }
+    });
     private boolean busy, confirmed, loaded;
     private Boolean enabled;
     private String readError = "", operationError = "", pageError = "";
@@ -124,6 +130,7 @@ public final class PluginPageActivity extends WatchActivity implements ModuleMan
                 return;
             }
             manifest = result;
+            pageTracker.setPlugin(id, manifest.pageEntry);
             renderHeader();
             createWebView();
             run("status");
@@ -177,8 +184,9 @@ public final class PluginPageActivity extends WatchActivity implements ModuleMan
         String problem = !operationError.isEmpty() ? "操作未完成：" + operationError
                 : !readError.isEmpty() ? "读取状态失败：" + readError : "";
         if (!problem.isEmpty()) headerUi.note(problem, "warning");
-        if (!pageError.isEmpty() && web != null) {
-            headerUi.note("页面错误：" + pageError, "warning");
+        String currentPageError = pageTracker.pageError();
+        if (!currentPageError.isEmpty() && web != null) {
+            headerUi.note("页面错误：" + currentPageError, "warning");
             headerUi.button("重新加载页面", false, this::recreate);
         }
     }
@@ -299,7 +307,7 @@ public final class PluginPageActivity extends WatchActivity implements ModuleMan
 
     private void showFailure(String message) {
         pageError = message;
-        portWanted = false;
+        pageTracker.resetForFailure();
         closePort();
         destroyWebView();
         fallback.setVisibility(View.VISIBLE);
@@ -313,84 +321,57 @@ public final class PluginPageActivity extends WatchActivity implements ModuleMan
         });
     }
 
-    /** Keep the document and pending operations intact; reloading is an explicit user action. */
-    private void reportPageProblem(WebView view, int generation, String problem) {
-        if (destroyed() || view != web || generation != documentGeneration || !pageError.isEmpty()) return;
-        pageError = problem;
-        renderHeader();
-    }
-
-    private void resourceFailed(WebView view, int generation, WebResourceRequest request, String detail) {
-        if (destroyed() || view != web || generation != documentGeneration) return;
-        if (request.isForMainFrame()) {
-            showFailure("页面加载失败：" + detail);
-            return;
-        }
-        if (manifest == null) return;
-        PluginPageRoutes.Route route = PluginPageRoutes.route(id, manifest.pageEntry, request.getUrl().toString());
-        // A removed application's icon may disappear independently of the page itself.
-        if (route.kind == PluginPageRoutes.Kind.FILE || route.kind == PluginPageRoutes.Kind.BRIDGE
-                || route.kind == PluginPageRoutes.Kind.BASE_CSS) {
-            reportPageProblem(view, generation, "资源加载失败：" + request.getUrl().getPath() + "（" + detail + "）");
-        }
-    }
-
     private final class PageConsole extends WebChromeClient {
         private final WebView owner;
 
         PageConsole(WebView owner) { this.owner = owner; }
 
         @Override public boolean onConsoleMessage(ConsoleMessage message) {
-            if (message.messageLevel() != ConsoleMessage.MessageLevel.ERROR) return false;
-            String source = message.sourceId();
-            if (manifest != null && PluginPageRoutes.route(id, manifest.pageEntry, source).kind
-                    == PluginPageRoutes.Kind.ICON) return false;
-            String file = source == null ? null : Uri.parse(source).getLastPathSegment();
-            String location = file == null ? "" : "（" + file + ":" + message.lineNumber() + "）";
-            reportPageProblem(owner, documentGeneration, "脚本错误：" + message.message() + location);
-            return true;
+            return pageTracker.onConsoleError(
+                    owner,
+                    message.messageLevel() == ConsoleMessage.MessageLevel.ERROR,
+                    message.message(),
+                    message.sourceId(),
+                    message.lineNumber());
         }
     }
 
     private final class PageClient extends WebViewClient {
         @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
             // Only this plugin's own pages may become the document; everything else stays out.
-            return !PluginPageRoutes.route(id, manifest.pageEntry, request.getUrl().toString()).document();
+            return !pageTracker.allowNavigation(request.getUrl().toString());
         }
 
         @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-            int generation = documentGeneration;
+            int generation = pageTracker.generation();
             WebResourceResponse response = serve(request);
             // Intercepted local 404/500 responses need not trigger WebView's network-error callbacks.
             if (response.getStatusCode() >= 400) {
-                onUi(() -> resourceFailed(view, generation, request, "HTTP " + response.getStatusCode()));
+                String url = request.getUrl().toString();
+                boolean main = request.isForMainFrame();
+                int status = response.getStatusCode();
+                onUi(() -> pageTracker.resourceFailed(view, generation, url, main, "HTTP " + status));
             }
             return response;
         }
 
         @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
-            if (view != web) return;
-            documentGeneration++;
-            pageError = "";
-            renderHeader();
-            closePort();
-            portWanted = true;
+            pageTracker.onPageStarted(view);
         }
 
         @Override public void onPageFinished(WebView view, String url) {
-            if (portWanted && view == web) {
-                portWanted = false;
-                openPort();
-            }
+            pageTracker.onPageFinished(view);
         }
 
         @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-            resourceFailed(view, documentGeneration, request, String.valueOf(error.getDescription()));
+            pageTracker.resourceFailed(view, pageTracker.generation(), request.getUrl().toString(),
+                    request.isForMainFrame(), String.valueOf(error.getDescription()));
         }
 
         @Override public void onReceivedHttpError(WebView view, WebResourceRequest request,
                 WebResourceResponse response) {
-            resourceFailed(view, documentGeneration, request, "HTTP " + response.getStatusCode());
+            pageTracker.resourceFailed(view, pageTracker.generation(), request.getUrl().toString(),
+                    request.isForMainFrame(), "HTTP " + response.getStatusCode());
         }
 
         @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {

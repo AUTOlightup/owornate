@@ -25,20 +25,11 @@ foreach ($file in @($javac, $java, $JsonJar, $Bash)) {
 $sample = Join-Path $BuildRoot ('page-demo-' + [Guid]::NewGuid().ToString('N') + '.owo')
 & (Join-Path $project 'plugins/pack-plugin.ps1') -PluginDirectory (Join-Path $project 'plugins/examples/page-demo') -OutputFile $sample | Out-Null
 
-$sources = @('PluginManifest', 'PluginRepository', 'PluginRunner', 'PluginPageRoutes', 'PluginBridgeProtocol') |
+$sources = @('PluginManifest', 'PluginRepository', 'PluginRunner', 'PluginPageRoutes', 'PluginBridgeProtocol', 'PluginPageErrorTracker') |
     ForEach-Object { Join-Path $project ('src/dev/codex/watchworkshop/' + $_ + '.java') }
 $sources += (Join-Path $PSScriptRoot 'PluginPagesTest.java')
 $sources += (Join-Path $PSScriptRoot 'PluginPageDemoTest.java')
-# Exercise the production error callbacks without constructing Android stub classes.
-$activity = [IO.File]::ReadAllText((Join-Path $project 'src/dev/codex/watchworkshop/PluginPageActivity.java'))
-$callbackStart = $activity.IndexOf('    private void reportPageProblem(')
-$callbackEnd = $activity.IndexOf('        @Override public boolean onRenderProcessGone(', [Math]::Max(0, $callbackStart))
-if ($callbackStart -lt 0 -or $callbackEnd -le $callbackStart) { throw 'Missing PluginPageActivity error callbacks' }
-$callbacks = $activity.Substring($callbackStart, $callbackEnd - $callbackStart).Replace('android.graphics.Bitmap', 'Object') + "`n    }"
-$failureTest = Join-Path $BuildRoot 'PluginPageFailureTest.java'
-$template = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'PluginPageFailureTest.java.in'))
-[IO.File]::WriteAllText($failureTest, $template.Replace('/* PRODUCTION_PAGE_FAILURE_CALLBACKS */', $callbacks), (New-Object Text.UTF8Encoding($false)))
-$sources += $failureTest
+$sources += (Join-Path $PSScriptRoot 'PluginPageFailureTest.java')
 & $javac '-J-Duser.language=en' -encoding UTF-8 --release 8 -Xlint:-options -cp $JsonJar -d $classes @sources 2>&1 |
     Tee-Object -FilePath (Join-Path $BuildRoot 'compile.log')
 if ($LASTEXITCODE -ne 0) { throw 'PluginPagesTest compile failed' }
