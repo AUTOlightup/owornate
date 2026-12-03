@@ -1,0 +1,88 @@
+/* 存储警告阈值：在 /__owo/base.css 之上的小屏布局补充。 */
+.state {
+  display: block;
+  margin: 2px 0 8px;
+  padding: 10px 12px;
+  border-radius: 18px;
+  background: var(--ow-surface);
+  border: 0.5px solid var(--ow-outline);
+}
+.state-title { display: block; font-size: 16px; font-weight: 500; }
+.state-detail { display: block; margin-top: 2px; color: var(--ow-muted); font-size: 11px; overflow-wrap: anywhere; }
+.state-detail:empty { display: none; }
+.state.active { background: var(--ow-accent-surface); border-color: var(--ow-select-ring); }
+.state.active .state-title { color: var(--ow-accent); }
+
+.preset-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 8px;
+}
+.preset-btn {
+  flex: 1 1 30%;
+  min-height: 44px;
+  padding: 6px 4px;
+  border: 0.5px solid var(--ow-outline);
+  border-radius: 14px;
+  background: var(--ow-surface);
+  color: var(--ow-fg);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+}
+.preset-btn.selected {
+  background: var(--ow-accent-surface);
+  border-color: var(--ow-select-ring);
+  color: var(--ow-accent);
+}
+.preset-btn:disabled { opacity: 0.5; }
+
+.stepper {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 8px;
+}
+.stepper-btn {
+  flex: none;
+  min-width: 48px;
+  min-height: 44px;
+  padding: 6px 8px;
+  border: 0.5px solid var(--ow-outline);
+  border-radius: 14px;
+  background: var(--ow-soft);
+  color: var(--ow-fg);
+  font: inherit;
+  font-weight: 500;
+}
+.stepper-btn:disabled { opacity: 0.5; }
+.stepper-input-wrap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 4px 10px;
+  border: 0.5px solid var(--ow-outline);
+  border-radius: 14px;
+  background: var(--ow-surface);
+}
+.stepper-input-wrap input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ow-fg);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  text-align: center;
+  outline: none;
+}
+.stepper-unit {
+  flex: none;
+  color: var(--ow-muted);
+  font-size: 11px;
+}

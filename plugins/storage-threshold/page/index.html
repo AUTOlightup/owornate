@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>存储警告阈值</title>
+<link rel="stylesheet" href="/__owo/base.css">
+<link rel="stylesheet" href="style.css">
+<script src="/__owo/bridge.js"></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<main id="home">
+  <div id="state" class="state">
+    <span id="stateTitle" class="state-title">正在读取</span>
+    <span id="stateDetail" class="state-detail"></span>
+  </div>
+  <div id="message" class="ow-note" hidden></div>
+
+  <h3>警告阈值（MiB）</h3>
+  <div id="presetGrid" class="preset-grid">
+    <button class="preset-btn" type="button" data-mb="0" disabled>0 屏蔽</button>
+    <button class="preset-btn" type="button" data-mb="20" disabled>20</button>
+    <button class="preset-btn" type="button" data-mb="50" disabled>50</button>
+    <button class="preset-btn" type="button" data-mb="100" disabled>100</button>
+    <button class="preset-btn" type="button" data-mb="200" disabled>200</button>
+  </div>
+
+  <div class="stepper">
+    <button id="minusBtn" class="stepper-btn" type="button" disabled>−10</button>
+    <div class="stepper-input-wrap">
+      <input id="thresholdInput" type="number" min="0" max="500" step="1" inputmode="numeric" disabled>
+      <span class="stepper-unit">MiB</span>
+    </div>
+    <button id="plusBtn" class="stepper-btn" type="button" disabled>+10</button>
+  </div>
+
+  <h3>低空间弹窗</h3>
+  <label class="ow-row">
+    <span class="ow-row-main">
+      <span class="ow-row-title">屏蔽低空间弹窗</span>
+      <span class="ow-row-sub">仅阻止 SystemUI 弹出清理提示，不影响安装阈值</span>
+    </span>
+    <input id="suppressPopup" class="ow-switch" type="checkbox" disabled>
+  </label>
+
+  <button id="saveBtn" class="ow-button primary" type="button" disabled>保存并应用</button>
+  <button id="refreshBtn" class="ow-button" type="button" disabled>刷新空间状态</button>
+  <p>设为 0 时完全取消低空间扣减与警告（底层仍保留约 56 MiB root 预留块与 1 MiB 满盘保护）；停用插件时自动恢复原系统设置。</p>
+</main>
+</body>
+</html>
