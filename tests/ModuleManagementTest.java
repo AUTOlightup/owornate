@@ -27,7 +27,7 @@ public final class ModuleManagementTest {
         run("卸载确认时重新核验状态", ModuleManagementTest::uninstallConfirmationRechecksState);
         run("插件包文案沿用卸载确认与同一动作", ModuleManagementTest::packageActionLabel);
         run("管理折叠保留原控制器的恢复能力与忙碌门控", ModuleManagementTest::managementSection);
-        run("普通页与 managed 页注册路由", ModuleManagementTest::pageRegistration);
+        run("管理折叠内联展示插件包版本、更新与详情入口", ModuleManagementTest::managementSectionPackageInfo);
         run("actions 快照不受原集合修改影响", ModuleManagementTest::actionsSnapshot);
         run("外部插件错误态允许尝试清理，忙碌时仍禁止", ModuleManagementTest::pluginCleanup);
         System.out.println("ModuleManagementTest: OK (" + passed + " cases)");
@@ -317,29 +317,35 @@ public final class ModuleManagementTest {
         check(module.executed.isEmpty(), "确认时状态未确认，旧确认回调不能卸载");
     }
 
-    private static void pageRegistration() {
-        PageRegistry pages = new PageRegistry();
-        TestModule module = new TestModule(state(false, null, true, false, "",
-                Action.REFRESH));
-        AtomicInteger plainRenders = new AtomicInteger();
-        AtomicInteger managedRenders = new AtomicInteger();
-        pages.add("plain", "普通页", plainRenders::incrementAndGet);
-        pages.addManaged("managed", module, managedRenders::incrementAndGet);
+    private static void managementSectionPackageInfo() {
+        TestModule module = new TestModule(state(true, true, true, false, "",
+                Action.REFRESH, Action.RECONNECT));
+        WorkshopUi ui = new WorkshopUi();
+        ModuleManagementUi management = new ModuleManagementUi();
+        AtomicInteger updateChecks = new AtomicInteger();
+        AtomicInteger detailsVisits = new AtomicInteger();
+        ModuleManagementUi.PackageInfo info = new ModuleManagementUi.PackageInfo(
+                "1.2.3", updateChecks::incrementAndGet, detailsVisits::incrementAndGet);
+        Runnable[] render = new Runnable[1];
+        render[0] = () -> management.section(ui, module, render[0], info);
+        render[0].run();
+        check(ui.disclosures.size() == 1, "应渲染管理与更新折叠项");
+        ui.disclosures.get(0).action.run();
+        check(ui.values.stream().anyMatch(v -> "插件包版本".equals(v.label) && "1.2.3".equals(v.value)),
+                "展开后应内联展示插件包版本");
+        WorkshopUi.Button updateBtn = ui.lastButton("检查插件包更新");
+        check(updateBtn != null && updateBtn.enabled, "应提供内联检查插件包更新按钮");
+        updateBtn.action.run();
+        check(updateChecks.get() == 1, "点击检查更新应触发回调");
+        WorkshopUi.Row detailsRow = ui.rows.get(ui.rows.size() - 1);
+        check("包详情与移除".equals(detailsRow.label), "应提供包详情与移除入口");
+        detailsRow.action.run();
+        check(detailsVisits.get() == 1, "点击包详情应触发回调");
 
-        check(pages.contains("plain"), "普通页应注册");
-        check(pages.contains("managed"), "managed 页应注册");
-        check("普通页".equals(pages.title("plain")), "普通页标题路由错误");
-        check(module.moduleTitle().equals(pages.title("managed")), "managed 页标题路由错误");
-        check(pages.management("plain") == null, "普通页不应关联管理模块");
-        check(pages.management("managed") == module, "managed 页应关联原模块");
-        check(pages.render("plain"), "普通页渲染路由失败");
-        check(pages.render("managed"), "managed 页渲染路由失败");
-        check(plainRenders.get() == 1 && managedRenders.get() == 1,
-                "页面渲染入口必须分别命中");
-        check(!pages.render("missing"), "未知页面不应渲染");
-        check(pages.management("missing") == null, "未知页面不应关联管理模块");
-        List<String> ids = new ArrayList<>(pages.ids());
-        check(ids.equals(Arrays.asList("plain", "managed")), "页面注册顺序应稳定");
+        module.change(state(true, true, true, true, "", Action.REFRESH));
+        updateBtn.action.run();
+        detailsRow.action.run();
+        check(updateChecks.get() == 1 && detailsVisits.get() == 1, "忙碌时内联更新与详情入口均应拦截");
     }
 
     private static void actionsSnapshot() {

@@ -7,7 +7,6 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.provider.Settings;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.IOException;
 
 /** Explicit check -> download -> review -> install, with no background update scheduling. */
@@ -40,14 +39,14 @@ public final class UpdateActivity extends WatchActivity {
             PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
             currentName = info.versionName;
             currentVersion = info.versionCode;
-            source = UpdateClient.DEFAULT_SOURCE;
+            source = SettingsActivity.storeSource(this);
         } else {
             PluginManifest plugin = ExternalPlugins.repository(this).load(pluginId);
             if (plugin == null) throw new IOException("插件已移除");
             title = plugin.name + "更新";
             currentName = plugin.versionName;
             currentVersion = plugin.versionCode;
-            source = plugin.updateUrl.isEmpty() ? UpdateClient.DEFAULT_SOURCE : plugin.updateUrl;
+            source = plugin.updateUrl.isEmpty() ? SettingsActivity.storeSource(this) : plugin.updateUrl;
         }
     }
 
@@ -60,7 +59,7 @@ public final class UpdateActivity extends WatchActivity {
         render();
         String url = source, id = pluginId.isEmpty() ? UpdateClient.MANAGER_ID : pluginId;
         int version = currentVersion;
-        inBackground(DeviceQueues.GENERAL, () -> client.check(url, id, version), (result, problem) -> {
+        inBackground(DeviceQueues.NETWORK, () -> client.check(url, id, version), (result, problem) -> {
             busy = false;
             if (problem != null) { status = ""; error = message(problem); }
             else { release = result; status = result == null ? "更新源没有更高版本。" : "发现可用更新。"; }
@@ -75,40 +74,29 @@ public final class UpdateActivity extends WatchActivity {
         render();
         android.content.Context app = getApplicationContext();
         String id = pluginId;
-        inBackground(DeviceQueues.GENERAL, () -> {
+        inBackground(DeviceQueues.NETWORK, () -> {
+            if (!id.isEmpty()) {
+                return PluginDownloads.downloadAndStage(app, client, chosen, id);
+            }
             File dir = new File(app.getFilesDir(), "updates");
             if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("无法创建更新下载目录");
-            File file = id.isEmpty() ? UpdateApkProvider.apk(app) : new File(dir, "plugin.owo");
-            client.download(chosen, file, id.isEmpty() ? 32 * 1024 * 1024 : 2 * 1024 * 1024);
-            if (id.isEmpty()) {
-                try {
-                    PackageInfo next = UpdateApkProvider.validate(app, file);
-                    if (next.versionCode != chosen.versionCode || !chosen.versionName.equals(next.versionName)) {
-                        throw new IOException("APK 版本与更新清单不一致");
-                    }
-                } catch (Exception problem) { file.delete(); throw problem; }
-                return "";
-            }
-            PluginRepository repository = ExternalPlugins.repository(app);
-            PluginRepository.Pending pending = null;
+            File file = UpdateApkProvider.apk(app);
+            client.download(chosen, file, 32 * 1024 * 1024);
             try {
-                pending = repository.stage(new FileInputStream(file));
-                if (!id.equals(pending.manifest.id) || pending.manifest.versionCode != chosen.versionCode
-                        || !chosen.versionName.equals(pending.manifest.versionName)) {
-                    throw new IOException("插件标识或版本与更新清单不一致");
+                PackageInfo next = UpdateApkProvider.validate(app, file);
+                if (next.versionCode != chosen.versionCode || !chosen.versionName.equals(next.versionName)) {
+                    throw new IOException("APK 版本与更新清单不一致");
                 }
-                repository.upgradeFrom(pending);
-                return pending.token;
             } catch (Exception problem) {
-                if (pending != null) repository.cancel(pending);
+                file.delete();
                 throw problem;
-            } finally { file.delete(); }
+            }
+            return "";
         }, (token, problem) -> {
             busy = false;
             if (problem != null) { status = ""; error = message(problem); render(); return; }
             if (!id.isEmpty()) {
-                startActivity(PluginActivity.managementIntent(this, id).putExtra("pendingUpdate", token)
-                        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP));
+                startActivity(PluginImportActivity.pendingIntent(this, token, true));
                 finish();
             } else {
                 readyApk = true;

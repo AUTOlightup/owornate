@@ -1,8 +1,8 @@
 package dev.codex.watchworkshop;
 
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Bundle;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -10,47 +10,50 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 管理器主界面：页面栈、右滑逐级返回、页头、首页和“发现优化”。
- *
- * <p>各功能的页面和状态在 {@link MonetPages}、{@link WidgetPages}、{@link CapturePages}、{@link SystemPages} 里；
- * 这里只负责跳转。首页直接列出已安装的功能，“发现优化”入口常驻，用于查看接入状态或安装未装功能。
+ * 管理器首页：展示已安装/已导入的功能与插件统一列表、异常提示及商店/设置入口。
  */
 public final class MainActivity extends WatchActivity {
-    /** 只读状态多久内算新鲜：回到首页或从设置页返回时，这段时间内不重复读取。 */
+    /** 只读状态多久内算新鲜：回到首页时，这段时间内不重复读取。 */
     static final long FRESH_MS = 30_000;
-    private final PageRegistry pages = new PageRegistry();
-    /** 发现页/错误提示沿用目录顺序，首页沿用自己的展示顺序。 */
-    private final Map<String, ModuleItem> modules = new LinkedHashMap<>();
-    private List<ModuleItem> homeModules;
-    private List<PluginManifest> localPlugins = new ArrayList<>();
-    private boolean pluginsLoaded, pluginsLoading;
-    private String pluginsError = "";
+
+    private interface ModuleProjection {
+        boolean known();
+        boolean installed();
+        boolean refreshing();
+        boolean failed();
+        String error();
+        boolean showOnHome();
+        String homeWarning();
+        void sync();
+        void refresh(boolean force);
+    }
 
     private static final class ModuleItem {
-        final ModuleStatusView status;
+        final ModuleProjection status;
         final String title, icon, errorPrefix;
-        final Runnable openHome, openDiscover;
+        final Class<?> activityClass;
 
-        ModuleItem(ModuleStatusView status, String title, String icon,
-                String errorPrefix, Runnable openHome, Runnable openDiscover) {
+        ModuleItem(ModuleProjection status, String title, String icon,
+                String errorPrefix, Class<?> activityClass) {
             this.status = status;
             this.title = title;
             this.icon = icon;
             this.errorPrefix = errorPrefix;
-            this.openHome = openHome;
-            this.openDiscover = openDiscover;
+            this.activityClass = activityClass;
         }
     }
 
-    final ArrayDeque<String> stack = new ArrayDeque<>();
-    String page = PageIds.HOME;
-    private String returnPluginListPage = "";
-    SharedPreferences prefs;
-    MonetPages monet;
-    WidgetPages widgets;
-    CapturePages capture;
-    SystemPages system;
-    /** 任一入口（其他页面、卡片设置页）发布了新的观察结果：三个模块重新投影后重画。 */
+    private final Map<String, ModuleItem> modules = new LinkedHashMap<>();
+    private MonetProjection monetProjection;
+    private WidgetProjection widgetProjection;
+    private CaptureProjection captureProjection;
+    private List<ModuleItem> homeModules;
+    private List<PluginManifest> localPlugins = new ArrayList<>();
+    private boolean pluginsLoaded, pluginsLoading;
+    private String pluginsError = "";
+    private SharedPreferences prefs;
+    private boolean showWelcome;
+
     private final SharedPreferences.OnSharedPreferenceChangeListener runtimeChanged = (store, key) -> {
         if (destroyed()) return;
         syncModules();
@@ -60,102 +63,72 @@ public final class MainActivity extends WatchActivity {
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
         prefs = getSharedPreferences("workshop", MODE_PRIVATE);
-        monet = new MonetPages(this);
-        widgets = new WidgetPages(this);
-        capture = new CapturePages(this);
-        system = new SystemPages(this);
+        showWelcome = saved != null
+                ? saved.getBoolean("showWelcome", false)
+                : !prefs.getBoolean("welcomed", false);
         registerModules();
-        pages.add(PageIds.HOME, "OWOrnate", this::home);
-        pages.add(PageIds.DISCOVER, "发现优化", this::discover);
-        monet.registerPages(pages);
-        widgets.registerPages(pages);
-        system.registerPages(pages);
         observeWhileStarted(RuntimeStateStore.preferences(this), runtimeChanged);
-        if (saved != null) {
-            page = saved.getString("page", PageIds.HOME);
-            returnPluginListPage = saved.getString("returnPluginListPage", "");
-            ArrayList<String> restored = saved.getStringArrayList("stack");
-            if (restored != null) stack.addAll(restored);
-            remember(page, saved.getInt("scroll", 0));
-        } else if (!prefs.getBoolean("welcomed", false)) {
-            page = PageIds.WELCOME;
-        }
-        stack.retainAll(pages.ids());
-        // 进行中的操作不会跨进程延续；结果页只在有记录时恢复。
-        if (!pages.contains(page)
-                || page.equals(PageIds.PROGRESS)
-                || (page.equals(PageIds.RESULT) && !monet.hasResult())) {
-            page = PageIds.HOME;
-            stack.clear();
-        }
+        syncModules();
         render();
-        system.prepareKeys();
-        openPluginSettings(getIntent());
+        inBackground(DeviceQueues.GENERAL, () -> {
+            RootShell.prime(this);
+            return null;
+        }, (unused, problem) -> {});
         SetupCheck.requested(this, getIntent());
     }
 
-    @Override protected void onNewIntent(android.content.Intent intent) {
+    @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        openPluginSettings(intent);
         SetupCheck.requested(this, intent);
-    }
-
-    private void openPluginSettings(android.content.Intent intent) {
-        String feature = intent.getStringExtra("pluginFeature");
-        String target = "monet".equals(feature) ? PageIds.THEME
-                : "widgets".equals(feature) ? PageIds.WIDGETS : "";
-        if (!target.isEmpty()) {
-            if (intent.getBooleanExtra("returnToPluginList", false)) returnPluginListPage = target;
-            else if (!target.equals(page)) returnPluginListPage = "";
-        }
-        openFeatureSettings(feature);
-    }
-
-    /** 官方功能始终进入原完整 native 设置；其他插件仍由 PluginActivity 展示。 */
-    private boolean openFeatureSettings(String feature) {
-        if ("monet".equals(feature)) {
-            go(PageIds.THEME);
-            return true;
-        }
-        if ("widgets".equals(feature)) {
-            go(PageIds.WIDGETS);
-            return true;
-        }
-        if ("capture".equals(feature)) {
-            startActivity(new android.content.Intent(this, CaptureSetupActivity.class));
-            return true;
-        }
-        return false;
-    }
-
-    private void registerModules() {
-        ModuleItem monetItem = new ModuleItem(monet, "莫奈取色", "palette", "",
-                () -> go(monet.installed() ? PageIds.THEME : PageIds.DETAIL),
-                () -> go(PageIds.DETAIL));
-        ModuleItem widgetItem = new ModuleItem(widgets, "负一屏小组件", "layers", "小组件：",
-                () -> go(PageIds.WIDGETS), () -> go(PageIds.WIDGET_DETAIL));
-        ModuleItem captureItem = new ModuleItem(capture, "截屏与录屏", "scan", "截屏与录屏：",
-                capture::open, capture::open);
-        modules.put("monet", monetItem);
-        modules.put("widgets", widgetItem);
-        modules.put("capture", captureItem);
-        homeModules = Arrays.asList(widgetItem, monetItem, captureItem);
     }
 
     @Override protected void onResume() {
         super.onResume();
-        // 其他入口也会写同一份存储：先接住它们的结果，再按新鲜度决定要不要读。
         syncModules();
         render();
         refresh(false);
         loadPlugins();
     }
 
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putBoolean("showWelcome", showWelcome);
+    }
+
+    @Override public void onBackPressed() {
+        finish();
+    }
+
+    private void registerModules() {
+        monetProjection = new MonetProjection();
+        widgetProjection = new WidgetProjection();
+        captureProjection = new CaptureProjection();
+        ModuleItem monetItem = new ModuleItem(monetProjection, "莫奈取色", "palette", "", MonetActivity.class);
+        ModuleItem widgetItem = new ModuleItem(widgetProjection, "负一屏小组件", "layers", "小组件：", WidgetActivity.class);
+        ModuleItem captureItem = new ModuleItem(captureProjection, "截屏与录屏", "scan", "截屏与录屏：", CaptureSetupActivity.class);
+        modules.put("monet", monetItem);
+        modules.put("widgets", widgetItem);
+        modules.put("capture", captureItem);
+        homeModules = Arrays.asList(widgetItem, monetItem, captureItem);
+    }
+
+    private ModuleSummary summary() {
+        return new ModuleSummary(monetProjection.obs, widgetProjection.obs, captureProjection.obs);
+    }
+
+    private void syncModules() {
+        for (ModuleItem item : modules.values()) item.status.sync();
+    }
+
+    private void refresh(boolean force) {
+        for (ModuleItem item : homeModules) item.status.refresh(force);
+    }
+
     private void loadPlugins() {
         if (pluginsLoading) return;
         pluginsLoading = true;
-        inBackground(DeviceQueues.GENERAL, () -> ExternalPlugins.repository(getApplicationContext()).list(),
+        inBackground(DeviceQueues.LOCAL, () -> ExternalPlugins.repository(getApplicationContext()).list(),
                 (result, problem) -> {
             pluginsLoading = false;
             pluginsLoaded = problem == null;
@@ -165,197 +138,46 @@ public final class MainActivity extends WatchActivity {
         });
     }
 
-    private void openPlugin(String id) {
-        startActivity(new android.content.Intent(this, PluginActivity.class).putExtra("pluginId", id));
-    }
-
-    /** 官方功能导入包进入对应 native 设置，页面插件进入包内页面；其余插件仍走插件详情。 */
-    private void openPlugin(PluginManifest plugin) {
-        if (plugin == null) {
-            openPlugin("");
-            return;
-        }
-        if (plugin.app()) {
-            startActivity(PluginPageActivity.intent(this, plugin.id));
-            return;
-        }
-        if (openFeatureSettings(plugin.feature())) return;
-        openPlugin(plugin.id);
-    }
-
-    private PluginManifest importedPlugin(String feature) {
-        if (feature == null || feature.isEmpty()) return null;
-        for (PluginManifest plugin : localPlugins) {
-            if (feature.equals(plugin.feature())) return plugin;
-        }
-        return null;
-    }
-
-    /** 已导入包对应元数据页；无包返回 null，页面只保留原生管理动作。 */
-    Runnable pluginPackagePage(String feature) {
-        PluginManifest plugin = importedPlugin(feature);
-        if (plugin == null) return null;
-        return () -> {
-            if (working()) return;
-            startActivity(PluginActivity.managementIntent(this, plugin.id));
-        };
-    }
-
-    private PluginManifest importedFeature(ModuleItem item) {
-        for (PluginManifest plugin : localPlugins) {
-            if (!plugin.feature().isEmpty() && modules.get(plugin.feature()) == item) return plugin;
-        }
-        return null;
-    }
-
-    @Override protected void onSaveInstanceState(Bundle b) {
-        super.onSaveInstanceState(b);
-        b.putString("page", page);
-        b.putString("returnPluginListPage", returnPluginListPage);
-        b.putStringArrayList("stack", new ArrayList<>(stack));
-        b.putInt("scroll", scrollY());
-    }
-
-    private void syncModules() {
-        capture.sync();
-        monet.sync();
-        widgets.sync();
-    }
-
-    /** 读三类只读状态；force=false 时距上次成功读取不到 {@link #FRESH_MS} 就跳过。 */
-    void refresh(boolean force) {
-        // 顺序固定：莫奈开始读取后会计入 working()，放在最后才不会让另外两个跳过。
-        capture.refresh(force);
-        widgets.refresh(force);
-        monet.refresh(force);
-    }
-
-    boolean working() {
-        return monet.working() || widgets.busy() || system.busy();
-    }
-
-    boolean anyRefreshing() {
+    private boolean anyRefreshing() {
         for (ModuleItem item : modules.values()) {
             if (item.status.refreshing()) return true;
         }
         return false;
     }
 
-    boolean anyReadFailed() {
-        for (ModuleItem item : modules.values()) {
-            if (item.status.failed()) return true;
-        }
-        return false;
+    private boolean anyReadFailed() {
+        return summary().anyReadFailed() || captureProjection.failed();
     }
 
-    /** 各模块本次读取失败的原因，一条一张说明卡。tone 为空时用中性色。 */
-    void readErrorNotes(String tone) {
-        for (ModuleItem item : modules.values()) {
-            if (item.status.failed()) ui.note(item.errorPrefix + item.status.error(), tone);
-        }
-    }
-
-    @Override public void onBackPressed() {
-        if (page.equals(PageIds.PROGRESS) || widgets.blocksBack(page)) return;
-        if (page.equals(PageIds.RESULT)) {
-            monet.finishResult();
-            return;
-        }
-        boolean returnToList = page.equals(returnPluginListPage);
-        if (returnToList) returnPluginListPage = "";
-        if (stack.isEmpty()) {
-            if (page.equals(PageIds.HOME) || page.equals(PageIds.WELCOME)) finish();
-            else returnHome();
-            if (returnToList) startActivity(new android.content.Intent(this, PluginActivity.class));
-            return;
-        }
-        page = stack.pop();
-        render();
-        if (page.equals(PageIds.HOME)) refresh(false);
-        if (returnToList) startActivity(new android.content.Intent(this, PluginActivity.class));
-    }
-
-    void go(String target) {
-        if (page.equals(PageIds.PROGRESS)) return;
-        if (stack.contains(target)) {
-            while (!stack.pop().equals(target)) { }
-        } else if (!page.equals(target)) {
-            stack.push(page.equals(PageIds.WELCOME) ? PageIds.HOME : page);
-        }
-        page = target;
-        render();
-        if (target.equals(PageIds.THEME)) monet.enterTheme();
-    }
-
-    /** 直接落到 target，并给它补上合理的上一级（结果页结束时用）。 */
-    void jump(String target) {
-        if (stack.contains(target)) {
-            while (!stack.pop().equals(target)) { }
-        } else {
-            stack.clear();
-            if (!target.equals(PageIds.HOME)) stack.push(PageIds.HOME);
-            if (target.equals(PageIds.DETAIL)) stack.push(PageIds.DISCOVER);
-        }
-        page = target;
-        remember(target, 0);
-        render();
-    }
-
-    /** 当前页已不成立（比如功能被卸载）时退回上一级。 */
-    void leave(String target) {
-        if (!page.equals(target)) {
-            stack.remove(target);
-            return;
-        }
-        page = stack.isEmpty() ? PageIds.HOME : stack.pop();
-        render();
-    }
-
-    /** 操作页（进度、结果）原地替换当前页，不进栈。 */
-    void replace(String target) {
-        page = target;
-        remember(target, 0);
-        render();
-    }
-
-    void returnHome() {
-        returnPluginListPage = "";
-        stack.clear();
-        page = PageIds.HOME;
-        remember(PageIds.HOME, 0);
-        render();
-        refresh(false);
-    }
-
-    void render() {
-        rebuild(page, () -> {
-            boolean root = page.equals(PageIds.HOME) || page.equals(PageIds.WELCOME) || page.equals(PageIds.PROGRESS);
-            ModuleManagement management = pages.management(page);
-            if (management != null) ModuleManagementUi.header(ui, this::onBackPressed, management);
-            else ui.header(title(), root, root ? null : this::onBackPressed,
-                    page.equals(PageIds.HOME) ? () -> go(PageIds.SETTINGS) : null);
-            if (!pages.render(page)) home();
+    private void render() {
+        rebuild(showWelcome ? "welcome" : "home", () -> {
+            if (showWelcome) {
+                ui.header("OWOrnate", true, null, null);
+                ui.hero("spark", "让优化，留在腕上", "分类安装 · 随时管理", "");
+                ui.button("开始检查", true, () -> {
+                    prefs.edit().putBoolean("welcomed", true).apply();
+                    showWelcome = false;
+                    render();
+                    startActivity(SettingsActivity.intent(this, SettingsActivity.SECTION_CHECK));
+                });
+                ui.button("先逛逛", false, () -> {
+                    prefs.edit().putBoolean("welcomed", true).apply();
+                    showWelcome = false;
+                    render();
+                });
+                return;
+            }
+            ui.header("OWOrnate", true, null,
+                    () -> startActivity(SettingsActivity.intent(this, SettingsActivity.SECTION_SETTINGS)));
+            home();
         });
     }
 
-    private String title() {
-        String title = pages.title(page);
-        return title == null ? "OWOrnate" : title;
-    }
-
-    /** 首页列出已安装功能并保留检查入口；「发现优化」入口常驻，可安装数量仅统计确认可装的功能。 */
     private void home() {
-        boolean allKnown = pluginsLoaded;
-        int installed = 0;
-        for (PluginManifest plugin : localPlugins) {
-            ModuleItem nativeModule = modules.get(plugin.feature());
-            if (nativeModule == null || !nativeModule.status.installed()) installed++;
-        }
-        for (ModuleItem item : modules.values()) {
-            allKnown &= item.status.known();
-            if (item.status.installed()) installed++;
-        }
-        Integer count = allKnown ? Integer.valueOf(installed) : null;
+        ModuleSummary current = summary();
+        Integer count = (pluginsLoaded && current.allModulesKnown())
+                ? Integer.valueOf(current.installedCount(localPlugins))
+                : null;
         ui.summary(count, "项功能", "");
         for (ModuleItem item : modules.values()) {
             String warning = item.status.homeWarning();
@@ -363,54 +185,120 @@ public final class MainActivity extends WatchActivity {
         }
         for (ModuleItem item : homeModules) {
             if (item.status.showOnHome()) {
-                PluginManifest imported = importedFeature(item);
-                ui.row(item.title, "",
-                        item.icon, imported == null ? item.openHome : () -> openPlugin(imported));
+                ui.row(item.title, "", item.icon, () -> startActivity(new Intent(this, item.activityClass)));
             }
         }
-        readErrorNotes("warning");
+        for (ModuleItem item : modules.values()) {
+            if (item.status.failed()) ui.note(item.errorPrefix + item.status.error(), "warning");
+        }
         for (PluginManifest plugin : localPlugins) {
             ModuleItem nativeModule = modules.get(plugin.feature());
             if (nativeModule != null && nativeModule.status.showOnHome()) continue;
-            ui.row(plugin.name, "", "layers", () -> openPlugin(plugin));
+            ui.row(plugin.name, "", "layers", () -> startActivity(PluginActivity.settingsIntent(this, plugin)));
         }
         if (!pluginsError.isEmpty()) {
             ui.note("本地插件列表读取失败：" + pluginsError, "warning");
             ui.button("重新读取插件列表", false, !pluginsLoading, this::loadPlugins);
         }
-        if (anyReadFailed()) ui.button("重新读取状态", false, !working(), () -> refresh(true));
-        ui.row("发现优化", "", "compass", () -> go(PageIds.DISCOVER));
+        if (anyReadFailed()) ui.button("重新读取状态", false, !anyRefreshing(), () -> refresh(true));
+        ui.highlightedRow("插件商店", "compass", () -> startActivity(StoreActivity.intent(this)));
     }
 
-    private void discover() {
-        List<ModuleCatalog.Entry> catalog = new ArrayList<>();
-        for (Map.Entry<String, ModuleItem> entry : modules.entrySet()) {
-            ModuleItem item = entry.getValue();
-            catalog.add(new ModuleCatalog.Entry(entry.getKey(), item.title, item.status.installed()));
-        }
-        List<ModuleCatalog.Entry> sorted = ModuleCatalog.sorted(catalog);
-        ui.title("未安装");
-        boolean hasUninstalled = false;
-        for (ModuleCatalog.Entry entry : sorted) {
-            if (!entry.installed) {
-                discoverRow(entry.id);
-                hasUninstalled = true;
-            }
-        }
-        if (!hasUninstalled) ui.caption("暂无");
+    private final class MonetProjection implements ModuleProjection {
+        private StatusObservation<ModuleState> obs;
+        private boolean refreshing;
 
-        ui.title("已安装");
-        ui.highlightedRow("本地插件", "layers", () -> openPlugin(""));
-        for (ModuleCatalog.Entry entry : sorted) {
-            if (entry.installed) discoverRow(entry.id);
+        @Override public void sync() { obs = RuntimeStateStore.monet(MainActivity.this); }
+        @Override public boolean known() { return obs != null && obs.value != null; }
+        @Override public boolean installed() { return known() && obs.value.installed(); }
+        @Override public boolean refreshing() { return refreshing; }
+        @Override public boolean failed() { return obs != null && !obs.error.isEmpty(); }
+        @Override public String error() { return obs == null ? "" : obs.error; }
+        @Override public boolean showOnHome() {
+            return installed() || (known() && ("conflict".equals(obs.value.kind) || "setup".equals(obs.value.kind)));
+        }
+        @Override public String homeWarning() {
+            if (!known()) return "";
+            if ("conflict".equals(obs.value.kind)) return "莫奈组件不兼容，请检查环境";
+            if ("setup".equals(obs.value.kind)) return "莫奈管理通道需要检查";
+            return "";
+        }
+        @Override public void refresh(boolean force) {
+            sync();
+            if (destroyed() || refreshing) return;
+            if (!force && obs.fresh(System.currentTimeMillis(), FRESH_MS)) return;
+            refreshing = true;
+            render();
+            inBackground(DeviceQueues.GENERAL, () -> ModuleManager.read(MainActivity.this), (r, p) -> {
+                refreshing = false;
+                sync();
+                render();
+            });
         }
     }
 
-    private void discoverRow(String id) {
-        ModuleItem item = modules.get(id);
-        PluginManifest imported = importedFeature(item);
-        String subtitle = item.status.installed() && imported != null ? imported.versionName : "";
-        ui.row(item.title, subtitle, item.icon,
-                imported == null ? item.openDiscover : () -> openPlugin(imported));
+    private final class WidgetProjection implements ModuleProjection {
+        private StatusObservation<WidgetHostManager.Status> obs;
+        private boolean refreshing;
+
+        @Override public void sync() { obs = RuntimeStateStore.widgets(MainActivity.this); }
+        @Override public boolean known() { return obs != null && obs.value != null && !obs.value.host.isEmpty(); }
+        @Override public boolean installed() {
+            return known() && ModuleSummary.isWidgetHostInstalled(obs.value.host);
+        }
+        @Override public boolean refreshing() { return refreshing; }
+        @Override public boolean failed() { return obs != null && !obs.error.isEmpty(); }
+        @Override public String error() { return obs == null ? "" : obs.error; }
+        @Override public boolean showOnHome() {
+            return installed() || failed() || (known() && ("setup".equals(obs.value.host) || "conflict".equals(obs.value.host)));
+        }
+        @Override public String homeWarning() { return ""; }
+        @Override public void refresh(boolean force) {
+            sync();
+            if (destroyed() || refreshing) return;
+            if (!force && obs.fresh(System.currentTimeMillis(), FRESH_MS)) return;
+            refreshing = true;
+            render();
+            inBackground(DeviceQueues.WIDGETS, () -> WidgetHostManager.check(getApplicationContext()), (r, p) -> {
+                refreshing = false;
+                sync();
+                render();
+            });
+        }
+    }
+
+    private final class CaptureProjection implements ModuleProjection {
+        private StatusObservation<CaptureModuleState> obs;
+        private String error = "";
+        private boolean refreshing;
+
+        @Override public void sync() {
+            obs = RuntimeStateStore.capture(MainActivity.this);
+            error = obs.error;
+        }
+        @Override public boolean known() { return obs != null && obs.value != null; }
+        @Override public boolean installed() { return known() && obs.value.installed(); }
+        @Override public boolean refreshing() { return refreshing; }
+        @Override public boolean failed() { return !error.isEmpty(); }
+        @Override public String error() { return error; }
+        @Override public boolean showOnHome() {
+            return installed() || failed()
+                    || (known() && ("setup".equals(obs.value.kind) || "conflict".equals(obs.value.kind)));
+        }
+        @Override public String homeWarning() { return ""; }
+        @Override public void refresh(boolean force) {
+            sync();
+            if (destroyed() || refreshing) return;
+            if (!force && obs.fresh(System.currentTimeMillis(), FRESH_MS)) return;
+            refreshing = true;
+            render();
+            inBackground(DeviceQueues.GENERAL, () -> WidgetHostManager.captureState(getApplicationContext()),
+                    (read, problem) -> {
+                refreshing = false;
+                sync();
+                if (problem != null && error.isEmpty()) error = message(problem);
+                render();
+            });
+        }
     }
 }

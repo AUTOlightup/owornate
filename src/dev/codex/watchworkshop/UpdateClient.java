@@ -19,7 +19,10 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -44,6 +47,7 @@ final class UpdateClient {
     private static final int MAX_SOURCE_LENGTH = 2048;
     private static final int MAX_ID_LENGTH = 80;
     private static final int MAX_VERSION_NAME_LENGTH = 64;
+    private static final int MAX_NAME_LENGTH = 60;
     private static final int MAX_NOTES_LENGTH = 4096;
     private static final int MAX_RELEASES = 200;
     private static final Pattern ID_PATTERN = Pattern.compile(
@@ -53,6 +57,7 @@ final class UpdateClient {
 
     static final class Release {
         final String id;
+        final String name;
         final int versionCode;
         final String versionName;
         final String url;
@@ -61,12 +66,32 @@ final class UpdateClient {
 
         Release(String id, int versionCode, String versionName, String url,
                 String sha256, String notes) {
+            this(id, "", versionCode, versionName, url, sha256, notes);
+        }
+
+        Release(String id, String name, int versionCode, String versionName, String url,
+                String sha256, String notes) {
             this.id = id;
+            this.name = name == null ? "" : name;
             this.versionCode = versionCode;
             this.versionName = versionName;
             this.url = url;
             this.sha256 = sha256;
             this.notes = notes;
+        }
+
+        String displayName() {
+            return displayName(id, name);
+        }
+
+        static String displayName(String id, String name) {
+            if (name != null && !name.trim().isEmpty()) return name.trim();
+            if ("dev.owornate.monet".equals(id)) return "莫奈取色";
+            if ("dev.owornate.widgets".equals(id)) return "负一屏小组件";
+            if ("dev.owornate.capture".equals(id)) return "截屏与录屏";
+            if ("dev.owornate.hide".equals(id)) return "一键隐藏";
+            if ("dev.owornate.alipay-global".equals(id)) return "支付宝全局碰一下";
+            return id;
         }
     }
 
@@ -119,6 +144,17 @@ final class UpdateClient {
     /** Validates a user-configurable source before it is persisted by the settings UI. */
     static void validateSource(String source) throws IOException {
         validateHttpsUrl(source, "更新源");
+    }
+
+    /**
+     * Returns all validated releases from {@code source}.
+     */
+    List<Release> catalog(String source) throws Exception {
+        validateSource(source);
+        String manifestUrl = isGitHubReleasesSource(source)
+                ? discoverManifest(source) : source;
+        byte[] bytes = fetchBytes(manifestUrl, MANIFEST_LIMIT, "更新清单");
+        return Collections.unmodifiableList(parseManifestEntries(bytes));
     }
 
     /**
@@ -242,6 +278,20 @@ final class UpdateClient {
 
     private static Release parseManifest(byte[] bytes, String requestedId,
             int currentVersion) throws IOException {
+        Release requested = null;
+        for (Release release : parseManifestEntries(bytes)) {
+            if (release.id.equals(requestedId)) {
+                requested = release;
+                break;
+            }
+        }
+        if (requested == null) {
+            throw invalid("更新清单缺少管理器 ID: " + requestedId);
+        }
+        return requested.versionCode <= currentVersion ? null : requested;
+    }
+
+    private static List<Release> parseManifestEntries(byte[] bytes) throws IOException {
         final JSONObject root;
         try {
             root = new JSONObject(decodeUtf8(bytes, "更新清单"));
@@ -258,13 +308,25 @@ final class UpdateClient {
         }
 
         Set<String> ids = new HashSet<>();
-        Release requested = null;
+        List<Release> entries = new ArrayList<>();
         for (int i = 0; i < releasesJson.length(); i++) {
             String where = "releases[" + i + "]";
             JSONObject item = objectAt(releasesJson, i, where);
             String id = requiredString(item, "id", where);
             validateIdentifier(id, where + ".id");
             if (!ids.add(id)) throw invalid("releases ID 重复: " + id);
+
+            String name = "";
+            if (item.has("name")) {
+                Object rawName = item.opt("name");
+                if (!(rawName instanceof String)) {
+                    throw invalid(where + ".name 必须是字符串");
+                }
+                name = (String) rawName;
+                if (name.length() > MAX_NAME_LENGTH) {
+                    throw invalid(where + ".name 超过 " + MAX_NAME_LENGTH + " 个字符");
+                }
+            }
 
             int versionCode = requiredInteger(item, "versionCode", where);
             if (versionCode <= 0) throw invalid(where + ".versionCode 必须是正整数");
@@ -287,15 +349,10 @@ final class UpdateClient {
                 throw invalid(where + ".notes 超过 " + MAX_NOTES_LENGTH + " 个字符");
             }
 
-            Release release = new Release(id, versionCode, versionName, url,
-                    sha256.toLowerCase(Locale.ROOT), notes);
-            if (id.equals(requestedId)) requested = release;
+            entries.add(new Release(id, name, versionCode, versionName, url,
+                    sha256.toLowerCase(Locale.ROOT), notes));
         }
-
-        if (requested == null) {
-            throw invalid("更新清单缺少管理器 ID: " + requestedId);
-        }
-        return requested.versionCode <= currentVersion ? null : requested;
+        return entries;
     }
 
     private byte[] fetchBytes(String url, int limit, String label) throws IOException {

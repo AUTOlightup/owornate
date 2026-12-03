@@ -342,7 +342,11 @@ public final class WorkshopUi {
 
     /** 插件库入口：与普通功能共享布局，以暖金底色突出。 */
     public View highlightedRow(String label, String icon, Runnable action) {
-        return navigationRow(label, "", icon, true, null, action);
+        return highlightedRow(label, "", icon, action);
+    }
+
+    public View highlightedRow(String label, String sub, String icon, Runnable action) {
+        return navigationRow(label, sub, icon, true, null, action);
     }
 
     /** 同页展开入口：不省略内容，读屏同时说明当前展开状态。 */

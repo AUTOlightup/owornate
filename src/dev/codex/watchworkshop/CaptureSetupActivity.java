@@ -57,7 +57,7 @@ public final class CaptureSetupActivity extends WatchActivity implements ModuleM
         if (pluginLoading) return;
         pluginLoading = true;
         Context app = getApplicationContext();
-        inBackground(DeviceQueues.GENERAL,
+        inBackground(DeviceQueues.LOCAL,
                 () -> ExternalPlugins.repository(app).load(CaptureSettings.PLUGIN_ID), (plugin, problem) -> {
             pluginLoading = false;
             if (problem == null) {
@@ -71,14 +71,13 @@ public final class CaptureSetupActivity extends WatchActivity implements ModuleM
         });
     }
 
-    /** 已导入包对应元数据页；无包返回 null，管理区仍保留原生动作。 */
-    private Runnable packagePage() {
+    /** 已导入包对应内联版本、检查更新与详情页；无包返回 null，管理区仍保留原生动作。 */
+    private ModuleManagementUi.PackageInfo packageInfo() {
         final PluginManifest plugin = capturePlugin;
         if (plugin == null) return null;
-        return () -> {
-            if (busy) return;
-            startActivity(PluginActivity.managementIntent(this, plugin.id));
-        };
+        return new ModuleManagementUi.PackageInfo(plugin.versionName,
+                () -> startActivity(new Intent(this, UpdateActivity.class).putExtra("pluginId", plugin.id)),
+                () -> startActivity(PluginActivity.managementIntent(this, plugin.id)));
     }
 
     @Override public String moduleTitle() {
@@ -259,8 +258,16 @@ public final class CaptureSetupActivity extends WatchActivity implements ModuleM
             if (!limitation.isEmpty()) ui.note(limitation);
             ui.value("快捷操作", "短按执行；长按打开 OWOrnate 对应页面");
             ui.value("录屏格式", "原屏 H.264 MP4 · 无声 · 帧率跟随屏幕");
-            ui.value("模块版本", "运行组件 v2 · 控制中心接入 v13");
-            managementUi.section(ui, this, this::render, packagePage());
+            ui.value("运行组件", runtimeSourceText());
+            managementUi.section(ui, this, this::render, packageInfo());
         });
+    }
+
+    private String runtimeSourceText() {
+        CaptureModuleState module = observation == null ? null : observation.value;
+        if (module == null) return "待确认";
+        if ("own".equals(module.owner)) return "自有运行组件";
+        if ("shared".equals(module.owner)) return "共享运行组件";
+        return "待确认";
     }
 }

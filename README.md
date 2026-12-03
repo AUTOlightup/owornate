@@ -1,6 +1,6 @@
 # OWOrnate
 
-**源码候选：1.0.1-rc35 / code44**。配套APK和Windows附件尚未发布到GitHub Release，新增运行链的实机验收范围见 [验证记录](docs/VALIDATION.md)。
+**源码候选：1.0.1-rc36 / code45**。配套APK和Windows附件尚未发布到GitHub Release，新增运行链的实机验收范围见 [验证记录](docs/VALIDATION.md)。
 
 OWOrnate（`dev.codex.watchworkshop`）是面向已有 root 的 OPPO Watch 2 的原生 Android 插件管理器。支持 `.owo` 本地信任导入、启停与卸载、声明式设置、包内离线页面和主动检查更新。
 
@@ -9,7 +9,7 @@ OWOrnate（`dev.codex.watchworkshop`）是面向已有 root 的 OPPO Watch 2 的
 适配基线为 OPPO Watch 2 46mm / OW20W1 / A.92 / Android 8.1 API27 / ARMv7。Windows 工具不负责获取 root。
 
 1. 首次使用，先从Android官方安装Platform Tools，再解压配套Windows候选包。本轮不内置ADB；运行 `00-Setup.cmd -Adb "C:\Android\platform-tools\adb.exe"`，安装管理器并建立基础环境和root ADB授权，也可使用PATH中的adb。已有用户使用同签APK覆盖升级，保留数据。
-2. 将所需 `.owo` 放入手表 `Download`，从“发现优化 → 本地插件”选择包、审阅并确认信任。Setup 不自动安装功能插件。
+2. 将所需 `.owo` 放入手表 `Download`，从“插件商店 → 从本地导入插件”选择包、审阅并确认信任。Setup 不自动安装功能插件。
 3. 从功能设置页完成安装、接入或启用。导入包本身不等于启用功能。
 
 先更新管理器，再导入一键隐藏 1.1.0；旧 code43 不认识新增的公开状态声明和 SystemUI 目标。共享环境迁移先阅读 [一键隐藏迁移](docs/HIDE-MIGRATION.md)。完整步骤见 [安装说明](docs/INSTALL.md)。

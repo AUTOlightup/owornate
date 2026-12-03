@@ -4,18 +4,24 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * 管理器界面的两条后台队列。每条队列只有一个线程，同一条队列上的设备操作按提交顺序依次执行；
- * 后台任务不访问任何 View，结果经 {@link WatchActivity#inBackground} 回到主线程。
+ * 管理器界面的四条后台队列。后台任务不访问任何 View，结果经 {@link WatchActivity#inBackground} 回到主线程。
  *
- * <p>两条队列互不排队：小组件接入可能要重载表盘十几秒，不能挡住莫奈或运行环境的读取。
- * 真正改动共享组件的操作另有各 Manager 的类锁串行，队列只决定界面上的先后。
+ * <p>设备队列 {@link #GENERAL} 与 {@link #WIDGETS} 各为单线程，互不排队；真正改动共享组件的操作另有各
+ * Manager 的类锁串行。{@link #NETWORK} 专用于插件商店/更新网络请求，{@link #LOCAL} 专用于纯本地仓库与
+ * Download 目录读写，避免慢网络或慢 ADB 互相阻塞。
  */
 final class DeviceQueues {
-    /** 莫奈读写、运行环境检测、本机密钥准备、截屏录屏模块管理和信息卡片的状态读取。 */
+    /** 莫奈读写、运行环境检测、本机密钥准备、截屏录屏模块管理和插件运行/导入操作。 */
     static final ExecutorService GENERAL = Executors.newSingleThreadExecutor();
 
     /** 负一屏小组件：接入、状态读取、后台更新修复和隐藏小布助手。 */
     static final ExecutorService WIDGETS = Executors.newSingleThreadExecutor();
+
+    /** 插件商店目录拉取、更新检查与安装包下载。 */
+    static final ExecutorService NETWORK = Executors.newFixedThreadPool(2);
+
+    /** 纯本地插件仓库读取、Download 目录扫描与本地暂存。 */
+    static final ExecutorService LOCAL = Executors.newSingleThreadExecutor();
 
     private DeviceQueues() {}
 }

@@ -1,5 +1,13 @@
 # 版本记录
 
+## 1.0.1-rc36 / code45 — 导航拆平、在线插件商店与队列解耦
+
+- **导航拆平与 Activity 拆分**：移除 `MainActivity` 内部 `PageRegistry` / `stack` 假 SPA 栈与 `returnPluginListPage` 乒乓补丁，拆分为独立 `MonetActivity`、`WidgetActivity`、`SettingsActivity`、`PluginImportActivity` 与 `StoreActivity`，统一回归标准 Android Activity 返回栈。
+- **消除管理套娃与过时文案**：`ModuleManagementUi.section()` 内联展示插件包版本与「检查插件包更新」入口；清理“发现优化”“应用内置 · 无需联网”等过时文案。
+- **在线插件商店与自定义插件源**：`UpdateClient.catalog()` 支持解析 `owornate-updates.json` 目录与可选 `name` 字段（向后兼容旧 `schemaVersion: 1`），`StoreActivity` 统一提供在线插件目录浏览、SHA-256 校验下载与本地 `.owo` 导入，`SettingsActivity` 新增可校验的自定义插件商店源配置，`UpdateActivity` 统一接入该源（不影响声明独立 `updateUrl` 的第三方插件）。
+- **队列解耦与架构收口**：`DeviceQueues` 拆分 `NETWORK` / `LOCAL` 队列避免慢网络或慢 ADB 阻塞本机 Root 通道；抽取 `PluginDownloads` 与 `ModuleSummary` 消除重复下载与状态统计代码；移除废弃的 `ModuleStatusView` / `CapturePages` 并修正截屏录屏页运行组件来源文案。
+- **验证状态**：已完成全量离线测试与同签构建，手表端已初验首页列表、独立返回栈与插件商店入口，其余项见交接清单。
+
 ## 1.0.1-rc35 / code44 — 隐藏迁移、公开状态与SystemUI候选
 
 - 整合app-v1包内离线页面与Launcher/设置/SystemUI组合支持；新隐藏包为1.1.0/code11。

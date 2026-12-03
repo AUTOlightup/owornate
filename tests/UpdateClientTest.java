@@ -32,6 +32,7 @@ final class UpdateClientTest {
         Files.createDirectories(runtimeRoot);
 
         manifestAndVersions();
+        catalogAndNames();
         githubDiscovery();
         manifestRejections();
         sourceAndResponseLimits();
@@ -92,6 +93,49 @@ final class UpdateClientTest {
         equal("plugin notes", plugin.notes, "plugin release fields");
         transport.exhausted();
         finish("manifest and version selection");
+    }
+
+    private static void catalogAndNames() throws Exception {
+        String multi = manifest(
+                release("dev.codex.watchworkshop", 44, "1.0.1-rc35", ARTIFACT, sha("mgr"), ""),
+                releaseWithName("dev.owornate.monet", "莫奈取色", 2, "1.1.0", ARTIFACT, sha("monet"), "monet notes"),
+                release("dev.owornate.hide", 11, "1.1.0", ARTIFACT, sha("hide"), "hide notes"),
+                release("dev.example.third", 3, "0.3.0", ARTIFACT, sha("third"), "third notes"));
+        ScriptedTransport transport = new ScriptedTransport();
+        transport.expect(FEED, response(multi));
+        List<UpdateClient.Release> entries = new UpdateClient(transport).catalog(FEED);
+        equal(4, entries.size(), "catalog returns all releases");
+        equal("莫奈取色", entries.get(1).name, "explicit name preserved");
+        equal("莫奈取色", entries.get(1).displayName(), "explicit displayName");
+        equal("", entries.get(2).name, "legacy entry without name defaults to empty");
+        equal("一键隐藏", entries.get(2).displayName(), "official fallback displayName");
+        equal("dev.example.third", entries.get(3).displayName(), "third-party fallback to id");
+        transport.exhausted();
+
+        transport = new ScriptedTransport();
+        transport.expect(UpdateClient.DEFAULT_SOURCE,
+                response("[" + githubRelease(false, false, asset("owornate-updates.json", FEED)) + "]"));
+        transport.expect(FEED, response(multi));
+        List<UpdateClient.Release> ghEntries = new UpdateClient(transport).catalog(UpdateClient.DEFAULT_SOURCE);
+        equal(4, ghEntries.size(), "catalog works through GitHub discovery");
+        transport.exhausted();
+
+        expectCatalogError("long name", manifest(releaseWithName(
+                "dev.owornate.monet", repeat("n", 61), 2, "1.1.0", ARTIFACT, sha("monet"), "")),
+                ".name 超过 60");
+        expectCatalogError("numeric name", "{\"schemaVersion\":1,\"releases\":[{\"id\":\"dev.owornate.monet\",\"name\":123,\"versionCode\":2,\"versionName\":\"1.1.0\",\"url\":\""
+                + ARTIFACT + "\",\"sha256\":\"" + sha("monet") + "\",\"notes\":\"\"}]}", ".name 必须是字符串");
+        expectCatalogError("null name", "{\"schemaVersion\":1,\"releases\":[{\"id\":\"dev.owornate.monet\",\"name\":null,\"versionCode\":2,\"versionName\":\"1.1.0\",\"url\":\""
+                + ARTIFACT + "\",\"sha256\":\"" + sha("monet") + "\",\"notes\":\"\"}]}", ".name 必须是字符串");
+        finish("catalog and optional release names");
+    }
+
+    private static void expectCatalogError(String label, String body, String snippet)
+            throws Exception {
+        ScriptedTransport transport = new ScriptedTransport();
+        transport.expect(FEED, response(body));
+        expectIOException(label, snippet, () -> new UpdateClient(transport).catalog(FEED));
+        transport.exhausted();
     }
 
     private static void githubDiscovery() throws Exception {
@@ -452,6 +496,12 @@ final class UpdateClientTest {
     private static String release(String id, int code, String versionName,
             String url, String sha256, String notes) {
         return releaseRaw(id, Integer.toString(code), versionName, url, sha256, notes);
+    }
+
+    private static String releaseWithName(String id, String name, int code, String versionName,
+            String url, String sha256, String notes) {
+        String raw = release(id, code, versionName, url, sha256, notes);
+        return raw.substring(0, raw.length() - 1) + ",\"name\":" + quote(name) + "}";
     }
 
     private static String releaseRaw(String id, String code, String versionName,

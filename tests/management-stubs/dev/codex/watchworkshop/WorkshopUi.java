@@ -50,8 +50,15 @@ final class WorkshopUi {
     final List<Button> buttons = new ArrayList<>();
     final List<String> titles = new ArrayList<>();
     final List<String> captions = new ArrayList<>();
+    final List<Value> values = new ArrayList<>();
     final List<Row> rows = new ArrayList<>();
     final List<Row> disclosures = new ArrayList<>();
+
+    static final class Value {
+        final String label;
+        final String value;
+        Value(String label, String value) { this.label = label; this.value = value; }
+    }
 
     static final class Row {
         final String label;
@@ -92,6 +99,10 @@ final class WorkshopUi {
 
     void title(String value) {
         titles.add(value);
+    }
+
+    void value(String label, String value) {
+        values.add(new Value(label, value));
     }
 
     void button(String label, boolean primary, boolean enabled, Runnable action) {

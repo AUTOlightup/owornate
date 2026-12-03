@@ -25,17 +25,19 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $base = 'https://github.com/' + $Repository + '/releases/download/' + [Uri]::EscapeDataString($Tag) + '/'
 $entries = New-Object Collections.Generic.List[object]
 $ids = New-Object 'Collections.Generic.HashSet[string]'
-function Add-Entry($id, $versionCode, $versionName, $file, $notes) {
+function Add-Entry($id, $versionCode, $versionName, $file, $notes, $name = '') {
     if (!$ids.Add($id)) { throw "Duplicate update id: $id" }
     if ($versionCode -le 0 -or !$versionName) { throw 'Invalid package version' }
     $info = Get-Item -LiteralPath $file
     if ($info.PSIsContainer -or !$info.Length) { throw 'Empty update artifact' }
-    $entries.Add([ordered]@{
+    $entry = [ordered]@{
         id=$id; versionCode=[int]$versionCode; versionName=[string]$versionName
         url=$base+[Uri]::EscapeDataString($info.Name)
         sha256=(Get-FileHash -LiteralPath $info.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
         notes=[string]$notes
-    })
+    }
+    if (![string]::IsNullOrWhiteSpace($name)) { $entry.name = [string]$name }
+    $entries.Add($entry)
 }
 if (!$PluginsOnly) { Add-Entry 'dev.codex.watchworkshop' $ManagerVersionCode $ManagerVersionName $ApkFile $Notes }
 foreach ($package in (Get-ChildItem -LiteralPath $PluginPackageDirectory -Filter '*.owo' -File | Sort-Object Name)) {
@@ -45,7 +47,7 @@ foreach ($package in (Get-ChildItem -LiteralPath $PluginPackageDirectory -Filter
         if (!$entry -or $entry.Length -gt 32768) { throw "Missing/oversized manifest: $($package.Name)" }
         $reader = New-Object IO.StreamReader($entry.Open(), [Text.Encoding]::UTF8)
         try { $manifest = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
-        Add-Entry $manifest.id $manifest.versionCode $manifest.versionName $package.FullName $manifest.description
+        Add-Entry $manifest.id $manifest.versionCode $manifest.versionName $package.FullName $manifest.description $manifest.name
     } finally { $zip.Dispose() }
 }
 if ($entries.Count -eq 0) { throw 'No .owo packages found; plugin catalog would be empty' }

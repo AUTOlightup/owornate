@@ -6,7 +6,7 @@ import org.json.JSONObject;
 
 /**
  * 运行环境页的设备检测：只跑一条固定的只读命令，不接受调用方传入的命令或路径。
- * 结果由 {@link SystemPages} 存进 "probe" 偏好，页面显示其中的组件指纹和检测时间。
+ * 结果由 {@link SettingsActivity} 存进 "probe" 偏好，页面显示其中的组件指纹和检测时间。
  */
 final class RuntimeProbe {
     private static final String COMMAND =

@@ -26,8 +26,8 @@
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="dev.codex.watchworkshop"
-    android:versionCode="44"
-    android:versionName="1.0.1-rc35">
+    android:versionCode="45"
+    android:versionName="1.0.1-rc36">
 
     <uses-sdk
         android:minSdkVersion="26"
@@ -79,6 +79,22 @@
             android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" />
         <activity android:name="dev.codex.watchworkshop.PluginActivity"
             android:exported="false" android:label="本地插件" android:theme="@style/AppTheme" />
+        <activity android:name="dev.codex.watchworkshop.PluginImportActivity"
+            android:exported="false" android:label="导入插件" android:theme="@style/AppTheme" />
+        <activity android:name="dev.codex.watchworkshop.StoreActivity"
+            android:exported="false" android:label="插件商店"
+            android:configChanges="keyboardHidden|orientation|screenSize|smallestScreenSize|screenLayout"
+            android:theme="@style/AppTheme" />
+        <activity android:name="dev.codex.watchworkshop.MonetActivity"
+            android:exported="false" android:label="莫奈取色"
+            android:configChanges="keyboardHidden|orientation|screenSize|smallestScreenSize|screenLayout"
+            android:theme="@style/AppTheme" />
+        <activity android:name="dev.codex.watchworkshop.WidgetActivity"
+            android:exported="false" android:label="负一屏小组件" android:theme="@style/AppTheme" />
+        <activity android:name="dev.codex.watchworkshop.SettingsActivity"
+            android:exported="false" android:label="设置"
+            android:configChanges="keyboardHidden|orientation|screenSize|smallestScreenSize|screenLayout"
+            android:theme="@style/AppTheme" />
         <!-- app-v1 包内页面：只加载已信任插件私有目录中的离线文件，不导出、不接受外部 URL。 -->
         <activity android:name="dev.codex.watchworkshop.PluginPageActivity"
             android:exported="false" android:label="插件"

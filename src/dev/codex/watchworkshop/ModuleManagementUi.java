@@ -32,17 +32,46 @@ final class ModuleManagementUi {
         if (showLimitation && !state.limitation.isEmpty()) ui.note(state.limitation);
     }
 
+    static final class PackageInfo {
+        final String versionName;
+        final Runnable checkUpdates;
+        final Runnable details;
+
+        PackageInfo(String versionName, Runnable checkUpdates, Runnable details) {
+            this.versionName = versionName == null ? "" : versionName;
+            this.checkUpdates = checkUpdates;
+            this.details = details;
+        }
+    }
+
     /** 完整设置页只留一个管理分组，原控制器的修复／重新接入能力不被包管理替代。 */
     void section(WorkshopUi ui, ModuleManagement module, Runnable render, Runnable packagePage) {
-        ui.disclosure("管理与更新", "", expanded, () -> {
+        PackageInfo info = packagePage == null ? null : new PackageInfo("", null, packagePage);
+        section(ui, module, render, info);
+    }
+
+    void section(WorkshopUi ui, ModuleManagement module, Runnable render, PackageInfo packageInfo) {
+        String subtitle = packageInfo != null ? packageInfo.versionName : "";
+        ui.disclosure("管理与更新", subtitle, expanded, () -> {
             if (module.managementState().busy) return;
             expanded = !expanded;
             render.run();
         });
         if (!expanded) return;
-        if (packagePage != null) ui.row("插件包与更新", "", "layers", () -> {
-            if (!module.managementState().busy) packagePage.run();
-        }).setEnabled(!module.managementState().busy);
+        boolean idle = !module.managementState().busy;
+        if (packageInfo != null) {
+            if (!packageInfo.versionName.isEmpty()) ui.value("插件包版本", packageInfo.versionName);
+            if (packageInfo.checkUpdates != null) {
+                ui.button("检查插件包更新", false, idle, () -> {
+                    if (!module.managementState().busy) packageInfo.checkUpdates.run();
+                });
+            }
+            if (packageInfo.details != null) {
+                ui.row("包详情与移除", "", "layers", () -> {
+                    if (!module.managementState().busy) packageInfo.details.run();
+                }).setEnabled(idle);
+            }
+        }
         actions(ui, module, render);
     }
 

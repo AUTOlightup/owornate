@@ -31,7 +31,6 @@ New-Item -ItemType Directory -Path $outClasses -Force | Out-Null
 $sources = @(
     (Join-Path $projectRoot 'src/dev/codex/watchworkshop/ModuleManagement.java'),
     (Join-Path $projectRoot 'src/dev/codex/watchworkshop/ModuleManagementUi.java'),
-    (Join-Path $projectRoot 'src/dev/codex/watchworkshop/PageRegistry.java'),
     (Join-Path $PSScriptRoot 'management-stubs/dev/codex/watchworkshop/WorkshopUi.java'),
     (Join-Path $PSScriptRoot 'ModuleManagementTest.java')
 )
