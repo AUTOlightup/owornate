@@ -10,7 +10,7 @@
   },
   "id": "dev.owornate.alipay-global",
   "name": "支付宝全局碰一下",
-  "description": "靠近支付标签即可唤起原支付宝，支持息屏识别和短震动。开启后记住状态，开机及 NFC 服务重启后自动恢复；手动关闭后保持关闭。需要 OWOrnate code39、root、Frida 16.7.19 和 OPPO 渠道支付宝3152。保留系统钱包，付款仍由原支付宝确认。",
+  "description": "碰一下直接唤起支付宝，支持息屏与自启（需 OPPO 渠道 3152）",
   "versionName": "0.2.1",
   "versionCode": 3,
   "restoreOnBoot": true,

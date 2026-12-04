@@ -23,12 +23,12 @@ final class ModuleManagementUi {
     static void status(WorkshopUi ui, ModuleManagement module, boolean showLimitation) {
         State state = module.managementState();
         if (!state.status.isEmpty()) ui.caption(state.status);
-        if (!state.readError.isEmpty()) ui.note("读取状态失败：" + state.readError, "warning");
+        if (!state.readError.isEmpty()) ui.note("读取失败：" + state.readError, "warning");
         if (!state.operationError.isEmpty() && !state.operationError.equals(state.readError)) {
-            ui.note("操作未完成：" + state.operationError, "warning");
+            ui.note("操作失败：" + state.operationError, "warning");
         }
         if (!state.notice.isEmpty()) ui.note(state.notice, "success");
-        if (state.busy) ui.note("正在处理，请稍候…");
+        if (state.busy) ui.note("处理中…");
         if (showLimitation && !state.limitation.isEmpty()) ui.note(state.limitation);
     }
 
@@ -60,14 +60,14 @@ final class ModuleManagementUi {
         if (!expanded) return;
         boolean idle = !module.managementState().busy;
         if (packageInfo != null) {
-            if (!packageInfo.versionName.isEmpty()) ui.value("插件包版本", packageInfo.versionName);
+            if (!packageInfo.versionName.isEmpty()) ui.value("版本", packageInfo.versionName);
             if (packageInfo.checkUpdates != null) {
-                ui.button("检查插件包更新", false, idle, () -> {
+                ui.button("检查更新", false, idle, () -> {
                     if (!module.managementState().busy) packageInfo.checkUpdates.run();
                 });
             }
             if (packageInfo.details != null) {
-                ui.row("包详情与移除", "", "layers", () -> {
+                ui.row("包管理", "", "layers", () -> {
                     if (!module.managementState().busy) packageInfo.details.run();
                 }).setEnabled(idle);
             }

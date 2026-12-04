@@ -119,7 +119,7 @@ public final class ModuleManagementTest {
         management.actions(ui, module, () -> {});
         check(ui.lastHeader().checked == null, "读取失败页头应显示未知开关");
         check(!ui.lastHeader().enabled, "读取失败页头开关必须禁用");
-        check(ui.hasNote("读取状态失败：读取超时"), "读取错误应单独显示");
+        check(ui.hasNote("读取失败：读取超时"), "读取错误应单独显示");
         check(ui.lastButton(Action.REFRESH.label).enabled, "读取失败后刷新仍应可用");
         check(!ui.lastButton(Action.UPDATE.label).enabled, "读取失败后写入必须禁用");
     }
@@ -196,7 +196,7 @@ public final class ModuleManagementTest {
         ModuleManagementUi.status(ui, module);
         management.actions(ui, module, () -> {});
         check(!ui.lastHeader().enabled, "busy 时页头必须禁用");
-        check(ui.hasNote("正在处理，请稍候…"), "busy 时应显示等待状态");
+        check(ui.hasNote("处理中…"), "busy 时应显示等待状态");
         for (WorkshopUi.Button button : ui.buttons) {
             check(!button.enabled, "busy 时按钮必须禁用：" + button.label);
         }
@@ -229,24 +229,24 @@ public final class ModuleManagementTest {
         WorkshopUi readFailedUi = new WorkshopUi();
         management.status(readFailedUi, new TestModule(
                 displayState("测试状态", "读取超时", "读取超时", "已重新连接")));
-        check(readFailedUi.hasNote("读取状态失败：读取超时"), "读取错误仍应可见");
+        check(readFailedUi.hasNote("读取失败：读取超时"), "读取错误仍应可见");
         check(readFailedUi.hasNote("已重新连接"), "通知仍应可见");
-        check(!readFailedUi.hasNote("操作未完成：读取超时"), "同一错误不能重复显示");
+        check(!readFailedUi.hasNote("操作失败：读取超时"), "同一错误不能重复显示");
         check(readFailedUi.captions.contains("测试状态"), "错误态仍应保留状态说明");
 
         WorkshopUi writeFailedUi = new WorkshopUi();
         management.status(writeFailedUi, new TestModule(
                 displayState("测试状态", "读取超时", "写入失败", "")));
-        check(writeFailedUi.hasNote("读取状态失败：读取超时"), "读取错误仍应可见");
-        check(writeFailedUi.hasNote("操作未完成：写入失败"), "不同错误应分别显示");
+        check(writeFailedUi.hasNote("读取失败：读取超时"), "读取错误仍应可见");
+        check(writeFailedUi.hasNote("操作失败：写入失败"), "不同错误应分别显示");
 
         WorkshopUi deferredUi = new WorkshopUi();
         State limited = new State(true, true, true, false, "已启用", "读取失败", "写入失败", "",
                 "限制说明", EnumSet.of(Action.REFRESH));
         ModuleManagementUi.status(deferredUi, new TestModule(limited), false);
         check(!deferredUi.hasNote("限制说明"), "长篇限制可由页面放在设置之后");
-        check(deferredUi.hasNote("读取状态失败：读取失败"), "移动限制不能隐藏读取错误");
-        check(deferredUi.hasNote("操作未完成：写入失败"), "移动限制不能隐藏操作错误");
+        check(deferredUi.hasNote("读取失败：读取失败"), "移动限制不能隐藏读取错误");
+        check(deferredUi.hasNote("操作失败：写入失败"), "移动限制不能隐藏操作错误");
     }
 
     private static State displayState(String status, String readError,
@@ -331,14 +331,14 @@ public final class ModuleManagementTest {
         render[0].run();
         check(ui.disclosures.size() == 1, "应渲染管理与更新折叠项");
         ui.disclosures.get(0).action.run();
-        check(ui.values.stream().anyMatch(v -> "插件包版本".equals(v.label) && "1.2.3".equals(v.value)),
+        check(ui.values.stream().anyMatch(v -> "版本".equals(v.label) && "1.2.3".equals(v.value)),
                 "展开后应内联展示插件包版本");
-        WorkshopUi.Button updateBtn = ui.lastButton("检查插件包更新");
-        check(updateBtn != null && updateBtn.enabled, "应提供内联检查插件包更新按钮");
+        WorkshopUi.Button updateBtn = ui.lastButton("检查更新");
+        check(updateBtn != null && updateBtn.enabled, "应提供内联检查更新按钮");
         updateBtn.action.run();
         check(updateChecks.get() == 1, "点击检查更新应触发回调");
         WorkshopUi.Row detailsRow = ui.rows.get(ui.rows.size() - 1);
-        check("包详情与移除".equals(detailsRow.label), "应提供包详情与移除入口");
+        check("包管理".equals(detailsRow.label), "应提供包管理入口");
         detailsRow.action.run();
         check(detailsVisits.get() == 1, "点击包详情应触发回调");
 

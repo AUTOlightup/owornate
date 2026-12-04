@@ -28,21 +28,21 @@ final class OWOrnateWidgetSnapshot {
     }
 
     String statusText() {
-        if (!error.isEmpty()) return "莫奈 · 本次读取失败";
+        if (!error.isEmpty()) return "莫奈 · 读取失败";
         if ("update".equals(kind)) return "莫奈 · 可更新";
-        if (!activeKnown) return "莫奈 · 状态待确认";
+        if (!activeKnown) return "莫奈 · 未同步";
         if (installed()) return active ? "莫奈 · 已启用" : "莫奈 · 已停用";
         if ("available".equals(kind)) return "莫奈 · 未安装";
-        if ("setup".equals(kind)) return "莫奈 · 等待连接";
-        return "莫奈 · 环境待检查";
+        if ("setup".equals(kind)) return "莫奈 · 未初始化";
+        return "莫奈 · 环境异常";
     }
 
     String themeText() {
-        if (!activeKnown) return "打开组件读取状态";
-        if (!installed() || !active) return "打开 OWOrnate 管理";
+        if (!activeKnown) return "点击刷新";
+        if (!installed() || !active) return "点击管理";
         return theme == null
-                ? "配色待确认"
-                : (error.isEmpty() ? "" : "上次：")
+                ? "配色未同步"
+                : (error.isEmpty() ? "" : "缓存 · ")
                         + theme.modeLabel()
                         + " · "
                         + (theme.corners ? "连续圆角" : "原生圆角");

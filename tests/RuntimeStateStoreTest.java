@@ -219,7 +219,7 @@ public final class RuntimeStateStoreTest {
         eq("card kind", "shared", observation.value.kind);
         eq("card active", true, observation.value.active);
         eq("card activeKnown", true, observation.value.activeKnown);
-        eq("card message", "待重新确认", observation.value.message);
+        eq("card message", "未同步", observation.value.message);
         eq("card theme mode", "fixed", observation.value.theme.mode);
         eq("card theme seed", 0xFF112233, observation.value.theme.seed);
         eq("card theme corners", true, observation.value.theme.corners);
@@ -258,13 +258,13 @@ public final class RuntimeStateStoreTest {
         StatusObservation<ModuleState> timeout = RuntimeStateStore.monet(context);
         assertModule("timeout value", confirmed.value, timeout.value);
         eq("timeout keeps confirmedAt", confirmed.confirmedAt, timeout.confirmedAt);
-        eq("timeout error", "读取状态超时，请重试", timeout.error);
+        eq("timeout error", "读取超时，请重试", timeout.error);
         check(!timeout.fresh(System.currentTimeMillis(), TTL), "timeout cannot be fresh");
         OWOrnateWidgetSnapshot timeoutSnapshot = OWOrnateWidgetStore.snapshot(context);
-        eq("timeout snapshot error", "读取状态超时，请重试", timeoutSnapshot.error);
-        eq("timeout snapshot status", "莫奈 · 本次读取失败", timeoutSnapshot.statusText());
+        eq("timeout snapshot error", "读取超时，请重试", timeoutSnapshot.error);
+        eq("timeout snapshot status", "莫奈 · 读取失败", timeoutSnapshot.statusText());
         eq("timeout snapshot theme", theme.mode, timeoutSnapshot.theme.mode);
-        check(timeoutSnapshot.themeText().startsWith("上次："),
+        check(timeoutSnapshot.themeText().startsWith("缓存 · "),
                 "failed read labels retained theme as previous");
 
         Thread.sleep(5L);
@@ -272,7 +272,7 @@ public final class RuntimeStateStoreTest {
         StatusObservation<ModuleState> connect = RuntimeStateStore.monet(context);
         assertModule("connect value", timeout.value, connect.value);
         eq("connect keeps confirmedAt", timeout.confirmedAt, connect.confirmedAt);
-        eq("connect error", "本机连接失败，请检查连接或授权后重试", connect.error);
+        eq("connect error", "本机连接失败，检查初始化", connect.error);
         check(!connect.fresh(System.currentTimeMillis(), TTL), "connect failure cannot be fresh");
         eq("record and two failures each refreshed widgets", 3,
                 OWOrnateWidgetProvider.updateCount());
@@ -300,7 +300,7 @@ public final class RuntimeStateStoreTest {
         eq("success clears error", "", success.error);
         check(success.confirmedAt > 0L, "success has confirmedAt");
         OWOrnateWidgetSnapshot successSnapshot = OWOrnateWidgetStore.snapshot(context);
-        eq("success status", "莫奈 · 等待连接", successSnapshot.statusText());
+        eq("success status", "莫奈 · 未初始化", successSnapshot.statusText());
         check(successSnapshot.activeKnown, "success is confirmed");
         eq("failure and success each refreshed widgets", 2,
                 OWOrnateWidgetProvider.updateCount());
@@ -340,8 +340,8 @@ public final class RuntimeStateStoreTest {
         check(!after.fresh(System.currentTimeMillis(), TTL), "partial failure cannot be fresh");
         OWOrnateWidgetSnapshot snapshot = OWOrnateWidgetStore.snapshot(context);
         eq("same kind snapshot theme", theme.mode, snapshot.theme.mode);
-        eq("same kind snapshot status", "莫奈 · 本次读取失败", snapshot.statusText());
-        check(snapshot.themeText().startsWith("上次："),
+        eq("same kind snapshot status", "莫奈 · 读取失败", snapshot.statusText());
+        check(snapshot.themeText().startsWith("缓存 · "),
                 "partial failure explicitly labels retained theme");
     }
 
@@ -363,7 +363,7 @@ public final class RuntimeStateStoreTest {
         check(noHistorySnapshot.installed(), "recovery entry remains installed/shared");
         check(!noHistorySnapshot.activeKnown, "recovery entry is not confirmed");
         eq("recovery entry time", 0L, noHistorySnapshot.confirmedAt);
-        eq("recovery entry status", "莫奈 · 本次读取失败", noHistorySnapshot.statusText());
+        eq("recovery entry status", "莫奈 · 读取失败", noHistorySnapshot.statusText());
 
         Context differentKind = new Context();
         RuntimeStateStore.recordMonet(differentKind,
@@ -521,14 +521,14 @@ public final class RuntimeStateStoreTest {
         StatusObservation<ModuleState> observation = RuntimeStateStore.monet(context);
         eq("corrupt value", null, observation.value);
         eq("corrupt time", 0L, observation.confirmedAt);
-        eq("corrupt error", "已保存的莫奈状态无法读取，请重新检查", observation.error);
+        eq("corrupt error", "莫奈缓存损坏，请刷新", observation.error);
         check(!observation.fresh(System.currentTimeMillis(), TTL), "corrupt JSON cannot be fresh");
         OWOrnateWidgetSnapshot snapshot = OWOrnateWidgetStore.snapshot(context);
         eq("corrupt snapshot kind", "unknown", snapshot.kind);
         check(!"setup".equals(snapshot.kind), "corrupt JSON is not setup");
         check(!snapshot.activeKnown, "corrupt snapshot is unconfirmed");
         eq("corrupt snapshot time", 0L, snapshot.confirmedAt);
-        eq("corrupt snapshot status", "莫奈 · 本次读取失败", snapshot.statusText());
+        eq("corrupt snapshot status", "莫奈 · 读取失败", snapshot.statusText());
         eq("corrupt snapshot error", observation.error, snapshot.error);
     }
 
@@ -547,7 +547,7 @@ public final class RuntimeStateStoreTest {
         eq("widget host retained", widget.value.host, failedWidget.value.host);
         eq("widget keep retained", widget.value.keep, failedWidget.value.keep);
         eq("widget time retained", widget.confirmedAt, failedWidget.confirmedAt);
-        eq("widget error recorded", "本机连接失败，请检查连接或授权后重试", failedWidget.error);
+        eq("widget error recorded", "本机连接失败，检查初始化", failedWidget.error);
         check(!failedWidget.fresh(System.currentTimeMillis(), TTL), "failed widget is stale");
 
         StatusObservation<ModuleState> monetAfter = RuntimeStateStore.monet(context);

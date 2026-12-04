@@ -156,7 +156,7 @@ public final class PluginImportActivity extends WatchActivity {
             if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
                 scanDownloads();
             } else {
-                error = "未授予下载目录读取权限，可使用系统文件选择器。";
+                error = "无存储权限，请用文件选择";
                 render();
             }
         }
@@ -168,7 +168,7 @@ public final class PluginImportActivity extends WatchActivity {
             startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
                     .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK);
         } catch (ActivityNotFoundException missing) {
-            notice = "没有系统文件选择器，可从下载目录导入。";
+            notice = "无系统文件选择器";
             scanDownloads();
         }
     }
@@ -237,8 +237,8 @@ public final class PluginImportActivity extends WatchActivity {
             applyPreview(null);
             pendingToken = "";
             String okNotice = PluginManifest.LAUNCHER_RUNTIME.equals(installed.runtime)
-                    ? "导入包已保存；已部署组件保持原状，可按需更新组件。"
-                    : "插件包已保存，配置与数据保留。启用前请检查设置。";
+                    ? "已导入，组件按需更新"
+                    : "已导入";
             Toast.makeText(this, okNotice, Toast.LENGTH_LONG).show();
             if (!returnToCaller) {
                 startActivity(PluginActivity.settingsIntent(this, installed));
@@ -302,35 +302,35 @@ public final class PluginImportActivity extends WatchActivity {
     private void render() {
         String page = (pending != null || startedWithPending) ? "import-preview" : "import-downloads";
         rebuild(page, () -> {
-            ui.header((pending != null || startedWithPending) ? "确认导入" : "导入插件", false, this::onBackPressed, null);
+            ui.header((pending != null || startedWithPending) ? "确认导入" : "本地导入", false, this::onBackPressed, null);
             if (!error.isEmpty()) ui.note(error, "warning");
             if (!importError.isEmpty()) ui.note("插件导入失败：" + importError, "warning");
             if (!notice.isEmpty()) ui.note(notice);
-            if (busy) ui.note("正在处理，请稍候…");
+            if (busy) ui.note("处理中…");
 
             if (pending != null) {
-                ui.value("插件", pending.manifest.name);
+                ui.value("名称", pending.manifest.name);
                 ui.value("版本", pending.manifest.versionName);
-                ui.value("标识", pending.manifest.id);
+                ui.value("ID", pending.manifest.id);
                 if (pendingPrevious != null) {
-                    ui.value("当前版本", pendingPrevious.versionName);
+                    ui.value("当前", pendingPrevious.versionName);
                     ui.note(pending.manifest.runtime.equals("launcher-v1")
-                            ? "升级导入包，保留配置和已部署组件；安装后可另行更新组件。"
+                            ? "仅更新包，组件按需更新"
                             : pending.manifest.app()
-                            ? "可在启用状态下升级。保留配置、数据和启停状态；新版读到的状态与升级前不一致时恢复原包。"
-                            : "先停用此插件再升级。保留配置和数据；包校验或新版状态检查失败时恢复原包。");
+                            ? "热升级，失败自动回滚"
+                            : "需先停用再升级");
                 }
                 if (!pendingUpgradeProblem.isEmpty()) ui.note(pendingUpgradeProblem, "warning");
                 ui.note(pending.manifest.description);
                 if (!pending.manifest.updateUrl.isEmpty()) ui.value("更新源", pending.manifest.updateUrl);
                 ui.note(pending.manifest.runtime.equals("launcher-v1")
-                        ? "此插件会在 Launcher 中运行代码，并可使用 root 部署。只导入你信任的代码；导入后仍需安装到自有运行环境，不能直接替换共享组件。"
+                        ? "含 Root 与表盘注入，仅装可信包"
                         : pending.manifest.app()
-                        ? "本地插件未经官方审核。导入后，它的脚本可使用 root，能够修改系统及应用数据；网页设置页只能调用它声明的操作。"
-                                + (pending.manifest.targets.isEmpty() ? "" : "它还包含会在系统界面进程中运行的组件。")
-                                + "仅导入你信任的作者或自己编写的插件。"
-                        : "本地插件未经官方审核。导入后，它的状态读取和管理脚本均可使用 root，能够修改系统及应用数据。仅导入你信任的作者或自己编写的插件。", "warning");
-                ui.button(pendingPrevious == null ? "信任并导入" : "信任并升级", true,
+                        ? (pending.manifest.targets.isEmpty()
+                                ? "含 Root 脚本，仅装可信包"
+                                : "含 Root 脚本及系统注入，仅装可信包")
+                        : "含 Root 脚本，仅装可信包", "warning");
+                ui.button(pendingPrevious == null ? "导入" : "升级", true,
                         !busy && pendingUpgradeProblem.isEmpty(), this::acceptImport);
                 ui.button("取消", false, !busy, this::cancelImport);
                 return;
@@ -342,19 +342,18 @@ public final class PluginImportActivity extends WatchActivity {
             }
 
             if (!hasStoragePermission()) {
-                ui.note("授予存储读取权限后，可直接扫描 Download 目录中的 .owo 插件包。");
-                ui.button("授权并扫描下载目录", true, !busy, this::scanDownloads);
+                ui.note("需存储权限以扫描 Download");
+                ui.button("授权扫描", true, !busy, this::scanDownloads);
             } else {
-                ui.note("将 .owo 插件包放入 Download 目录后在此选择。");
                 for (File file : downloads) {
                     ui.row(file.getName(), "", "layers", () -> stage(() -> new FileInputStream(file)));
                 }
                 if (downloadsLoaded && downloads.isEmpty()) {
-                    ui.note("下载目录中没有 .owo 插件包。");
+                    ui.note("Download 下无 .owo 包");
                 }
-                ui.button("刷新目录", false, !busy, this::scanDownloads);
+                ui.button("刷新", false, !busy, this::scanDownloads);
             }
-            ui.button("使用系统文件选择器", false, !busy, this::pick);
+            ui.button("选择文件", false, !busy, this::pick);
         });
     }
 }

@@ -78,7 +78,7 @@ public final class AppHooksTest {
                 case "update": fresh = "fresh"; return "UPDATED";
                 case "enable":
                     status = startFails ? "installed" : "ready";
-                    if (startFails) throw new IOException("驻留组件启动未确认");
+                    if (startFails) throw new IOException("组件启动未就绪");
                     return "ENABLED";
                 case "disable": status = "disabled"; return "DISABLED_OR_REMOVED";
                 case "uninstall": status = "available"; return "DISABLED_OR_REMOVED";
@@ -142,7 +142,7 @@ public final class AppHooksTest {
         Fixture f = new Fixture("rollback");
         f.runtime.startFails = true;
         try { f.perform("enable"); throw new AssertionError("start failure must throw"); }
-        catch (IOException expected) { check(expected.getMessage().contains("启动未确认"), "start failure reported"); }
+        catch (IOException expected) { check(expected.getMessage().contains("组件启动未就绪"), "start failure reported"); }
         check(!f.script.enabled, "script intent rolled back to disabled");
         check(f.log.indexOf("runtime:disable") > f.log.indexOf("runtime:enable"), "components disabled again: " + f.log);
         check(f.runtime.status.equals("disabled"), "runtime left disabled");

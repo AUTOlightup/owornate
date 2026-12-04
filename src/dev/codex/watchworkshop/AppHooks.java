@@ -52,7 +52,7 @@ final class AppHooks {
                     String status = runtime.run("status", id);
                     if (status.equals("ready") || status.equals("installed")) {
                         runtime.run("disable", id);
-                        if (!runtime.run("status", id).equals("disabled")) throw new IOException("驻留组件停用未确认");
+                        if (!runtime.run("status", id).equals("disabled")) throw new IOException("组件停用失败");
                     }
                 }
                 if (first != null) throw first;
@@ -62,7 +62,7 @@ final class AppHooks {
                 perform(runner, runtime, manifest, "disable", config);
                 if (deployable(runtime.run("kind", id)) && !runtime.run("status", id).equals("available")) {
                     runtime.run("uninstall", id);
-                    if (!runtime.run("status", id).equals("available")) throw new IOException("驻留组件卸载未确认，保留插件包");
+                    if (!runtime.run("status", id).equals("available")) throw new IOException("组件卸载失败，保留插件包");
                 }
                 return runner.perform(id, "uninstall", config);
             }
@@ -83,7 +83,7 @@ final class AppHooks {
         if (!runtime.run("status", id).equals("ready")) runtime.run("enable", id);
         String after = runtime.run("status", id);
         if (!after.equals("ready")) {
-            throw new IOException(after.equals("installed") ? "驻留组件已部署，但启动未确认" : "驻留组件未就绪：" + after);
+            throw new IOException(after.equals("installed") ? "组件启动未就绪" : "组件未就绪：" + after);
         }
     }
 
@@ -92,9 +92,9 @@ final class AppHooks {
         switch (kind) {
             case "own":
             case "shared": return;
-            case "shared-v13": throw new IOException("共享运行环境仍是 v13，需先按迁移方案升级到 v14，暂不能部署此插件的驻留组件。");
-            case "setup": throw new IOException("请先完成管理器基础部署，再启用此插件。");
-            default: throw new IOException("运行环境来源不明，请先检查。");
+            case "shared-v13": throw new IOException("共享环境需升至 v14");
+            case "setup": throw new IOException("需先电脑初始化");
+            default: throw new IOException("运行环境未知");
         }
     }
 

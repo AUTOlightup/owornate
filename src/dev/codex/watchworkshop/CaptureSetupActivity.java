@@ -126,33 +126,18 @@ public final class CaptureSetupActivity extends WatchActivity implements ModuleM
     /** 只说明本页实际提供的能力和来源限制，不把启用写成运行或可采集已确认。 */
     private String limitation(CaptureModuleState module, boolean confirmed) {
         if (module == null) return "";
-        if ("setup".equals(module.kind)) {
-            return "首次使用仍需在设置中完成部署；部署完成后再安装截屏与录屏模块。";
-        }
-        if ("conflict".equals(module.kind)) {
-            return "已有运行组件不兼容，请检查运行环境。";
-        }
+        if ("setup".equals(module.kind)) return "请先电脑初始化";
+        if ("conflict".equals(module.kind)) return "组件冲突，检查环境";
         boolean own = "own".equals(module.owner);
         boolean shared = "shared".equals(module.owner);
-        if (module.installed() && !own && !shared) {
-            return "运行组件来源尚未确认，不能更新、启停或卸载；请重新读取状态。";
-        }
-        if (!confirmed) return "请重新读取状态后再操作。";
-        StringBuilder text = new StringBuilder();
-        if (shared) {
-            text.append("共享运行组件不能单独卸载；可停用截屏与录屏，其他功能不受影响。");
-        }
-        if ("available".equals(module.kind)) {
-            text.append("安装会启用快捷入口并重载一次表盘，屏幕可能短暂黑屏。");
-        } else if (module.installed() && !"update".equals(module.kind)) {
-            text.append("重新接入会启用快捷入口并重载一次表盘，屏幕可能短暂黑屏。");
-            text.append("停用会先停止当前录屏，再隐藏两个按钮；已保存文件和画质设置保留。");
-        }
-        return text.toString();
+        if (module.installed() && !own && !shared) return "组件来源未知，请刷新";
+        if (!confirmed) return "请先刷新状态";
+        if (shared) return "共享环境不可单独卸载";
+        return "";
     }
 
     @Override public String uninstallMessage() {
-        return "卸载前会先停止当前录制；管理器、保存的媒体和画质设置保留。";
+        return "卸载前停止录屏，保留文件与设置";
     }
 
     @Override public void executeManagement(Action action) {
@@ -199,15 +184,15 @@ public final class CaptureSetupActivity extends WatchActivity implements ModuleM
             operationError = problem;
             sync();
             if (problem.isEmpty() && "install".equals(action)) {
-                notice = "截屏与录屏已接入并启用。到控制中心第二页使用两个按钮，长按进入对应设置。";
+                notice = "已启用，控制中心第二页使用";
             } else if (problem.isEmpty() && "update".equals(action)) {
-                notice = "模块已更新，原有启停状态已保留。";
+                notice = "组件已更新";
             } else if (problem.isEmpty() && "uninstall".equals(action)) {
-                notice = "截屏与录屏模块已卸载，保存的媒体和画质设置保留。";
+                notice = "已卸载，文件与设置保留";
             } else if (problem.isEmpty() && "enable".equals(action)) {
-                notice = "已启用截屏与录屏快捷入口。";
+                notice = "已启用";
             } else if (problem.isEmpty() && "disable".equals(action)) {
-                notice = "已停用，媒体和画质设置保留。";
+                notice = "已停用";
             }
             render();
             if (!"read".equals(action)) returnAfterLauncherReload();
@@ -244,30 +229,29 @@ public final class CaptureSetupActivity extends WatchActivity implements ModuleM
         rebuild("capture-module", () -> {
             ModuleManagementUi.header(ui, this::onBackPressed, this);
             ModuleManagementUi.status(ui, this, false);
-            if (managementState().can(Action.DISABLE)) ui.caption("停用会停止正在进行的录屏。");
             if (!pluginError.isEmpty()) ui.note("导入包状态读取失败：" + pluginError, "warning");
             ui.title("功能设置");
-            ui.row("截屏", "PNG · 保存位置与操作", "layers",
+            ui.row("截屏", "PNG", "layers",
                     () -> startActivity(new Intent(this, CaptureScreenshotActivity.class)));
-            ui.row("录屏", "码率与画质 · 最长 3 分钟", "layers",
+            ui.row("录屏", "画质 · 限 3 分钟", "layers",
                     () -> startActivity(new Intent(this, CaptureOptionsActivity.class).addFlags(
                             Intent.FLAG_ACTIVITY_NEW_TASK
                                     | Intent.FLAG_ACTIVITY_MULTIPLE_TASK
                                     | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)));
             String limitation = managementState().limitation;
             if (!limitation.isEmpty()) ui.note(limitation);
-            ui.value("快捷操作", "短按执行；长按打开 OWOrnate 对应页面");
-            ui.value("录屏格式", "原屏 H.264 MP4 · 无声 · 帧率跟随屏幕");
-            ui.value("运行组件", runtimeSourceText());
+            ui.value("控制中心", "短按执行 · 长按设置");
+            ui.value("格式", "MP4 · 无声 · 限 3 分钟");
+            ui.value("环境", runtimeSourceText());
             managementUi.section(ui, this, this::render, packageInfo());
         });
     }
 
     private String runtimeSourceText() {
         CaptureModuleState module = observation == null ? null : observation.value;
-        if (module == null) return "待确认";
-        if ("own".equals(module.owner)) return "自有运行组件";
-        if ("shared".equals(module.owner)) return "共享运行组件";
-        return "待确认";
+        if (module == null) return "未知";
+        if ("own".equals(module.owner)) return "独立";
+        if ("shared".equals(module.owner)) return "共享";
+        return "未知";
     }
 }

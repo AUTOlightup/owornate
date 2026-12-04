@@ -73,8 +73,8 @@ public final class OWOrnateWidgetSnapshotTest {
         ok("active 必须为 false（即使传入 true）", !snapshot.active);
         ok("不泄漏旧主题", snapshot.theme == null);
         eq("确认时间归 0", 0L, snapshot.confirmedAt);
-        eq("状态文案为待确认", "莫奈 · 状态待确认", snapshot.statusText());
-        eq("主题文案引导重新读取", "打开组件读取状态", snapshot.themeText());
+        eq("状态文案为待确认", "莫奈 · 未同步", snapshot.statusText());
+        eq("主题文案引导重新读取", "点击刷新", snapshot.themeText());
         ok("主题文案不含旧主题标签", !snapshot.themeText().contains(previous.modeLabel()));
     }
 
@@ -88,8 +88,8 @@ public final class OWOrnateWidgetSnapshotTest {
         ok("未确认时 active 必须为 false", !snapshot.active);
         ok("未确认时主题为空", snapshot.theme == null);
         eq("未确认时时间归 0", 0L, snapshot.confirmedAt);
-        eq("未确认时状态文案", "莫奈 · 状态待确认", snapshot.statusText());
-        eq("未确认时主题文案", "打开组件读取状态", snapshot.themeText());
+        eq("未确认时状态文案", "莫奈 · 未同步", snapshot.statusText());
+        eq("未确认时主题文案", "点击刷新", snapshot.themeText());
     }
 
     // ------------------------------------------------------------------
@@ -106,7 +106,7 @@ public final class OWOrnateWidgetSnapshotTest {
         ok("停用时不保留旧主题", snapshot.theme == null);
         eq("确认时间保留", 4242L, snapshot.confirmedAt);
         eq("状态文案为已停用", "莫奈 · 已停用", snapshot.statusText());
-        eq("主题文案引导管理页", "打开 OWOrnate 管理", snapshot.themeText());
+        eq("主题文案引导管理页", "点击管理", snapshot.themeText());
         ok("主题文案不含旧主题标签", !snapshot.themeText().contains(previous.modeLabel()));
     }
 
@@ -116,14 +116,14 @@ public final class OWOrnateWidgetSnapshotTest {
                 new OWOrnateWidgetSnapshot("disabled", true, false, previous, 4243L);
         ok("disabled 视为已安装", disabled.installed());
         eq("disabled 状态文案", "莫奈 · 已停用", disabled.statusText());
-        eq("disabled 主题文案", "打开 OWOrnate 管理", disabled.themeText());
+        eq("disabled 主题文案", "点击管理", disabled.themeText());
         ok("disabled 不保留旧主题", disabled.theme == null);
 
         OWOrnateWidgetSnapshot update =
                 new OWOrnateWidgetSnapshot("update", false, false, previous, 4244L);
         ok("update 视为已安装", update.installed());
         eq("update 状态文案", "莫奈 · 可更新", update.statusText());
-        eq("update 主题文案", "打开组件读取状态", update.themeText());
+        eq("update 主题文案", "点击刷新", update.themeText());
         ok("update 不保留旧主题", update.theme == null);
     }
 
@@ -165,7 +165,7 @@ public final class OWOrnateWidgetSnapshotTest {
         ok("未安装时 active 仍可为 true", snapshot.active);
         ok("未安装时不保留主题", snapshot.theme == null);
         eq("状态文案为未安装", "莫奈 · 未安装", snapshot.statusText());
-        eq("主题文案引导管理页", "打开 OWOrnate 管理", snapshot.themeText());
+        eq("主题文案引导管理页", "点击管理", snapshot.themeText());
         eq("确认时间保留", 88L, snapshot.confirmedAt);
     }
 
@@ -175,7 +175,7 @@ public final class OWOrnateWidgetSnapshotTest {
 
         ok("active=true", snapshot.active);
         ok("主题为空", snapshot.theme == null);
-        eq("主题文案为配色待确认", "配色待确认", snapshot.themeText());
+        eq("主题文案为配色待确认", "配色未同步", snapshot.themeText());
         eq("状态文案仍为已启用", "莫奈 · 已启用", snapshot.statusText());
     }
 
@@ -214,14 +214,14 @@ public final class OWOrnateWidgetSnapshotTest {
         OWOrnateWidgetSnapshot setup =
                 new OWOrnateWidgetSnapshot("setup", true, false, null, 3L);
         ok("setup 不算已安装", !setup.installed());
-        eq("setup 状态文案", "莫奈 · 等待连接", setup.statusText());
-        eq("setup 主题文案引导管理页", "打开 OWOrnate 管理", setup.themeText());
+        eq("setup 状态文案", "莫奈 · 未初始化", setup.statusText());
+        eq("setup 主题文案引导管理页", "点击管理", setup.themeText());
 
         OWOrnateWidgetSnapshot other =
                 new OWOrnateWidgetSnapshot("something-else", true, false, null, 3L);
         ok("未知 kind 不算已安装", !other.installed());
-        eq("未知 kind 状态文案", "莫奈 · 环境待检查", other.statusText());
-        eq("未知 kind 主题文案引导管理页", "打开 OWOrnate 管理", other.themeText());
+        eq("未知 kind 状态文案", "莫奈 · 环境异常", other.statusText());
+        eq("未知 kind 主题文案引导管理页", "点击管理", other.themeText());
     }
 
     private static void installedKindBoundary() {
@@ -256,12 +256,12 @@ public final class OWOrnateWidgetSnapshotTest {
         OWOrnateWidgetSnapshot stopped =
                 new OWOrnateWidgetSnapshot("installed", true, false, first, 200L);
         ok("停用快照不携带首个主题", stopped.theme == null);
-        eq("停用快照文案不复述旧主题", "打开 OWOrnate 管理", stopped.themeText());
+        eq("停用快照文案不复述旧主题", "点击管理", stopped.themeText());
 
         OWOrnateWidgetSnapshot missing =
                 new OWOrnateWidgetSnapshot("installed", true, true, null, 300L);
         ok("主题缺失时不会回填旧主题", missing.theme == null);
-        eq("主题缺失文案", "配色待确认", missing.themeText());
+        eq("主题缺失文案", "配色未同步", missing.themeText());
 
         ThemeConfig second = theme("fixed", 0x00AABBCC, false);
         OWOrnateWidgetSnapshot reenabled =

@@ -6,10 +6,10 @@
     hideNetworkStatus: true, hideNetworkSettings: true, clearNotificationsOnHide: false
   };
   const GESTURES = [
-    ['single', '单击', '替代格子原来的单击'],
-    ['double', '双击', '单击仍执行原功能，稍有延迟'],
-    ['triple', '三击', '单击仍执行原功能，稍有延迟'],
-    ['long', '长按', '替代原来的长按，单击不变']
+    ['single', '单击', '接管单击'],
+    ['double', '双击', '保留单击（略延迟）'],
+    ['triple', '三击', '保留单击（略延迟）'],
+    ['long', '长按', '接管长按']
   ];
   const $ = id => document.getElementById(id);
   const pages = ['home', 'triggerPage', 'appsPage', 'tilesPage'];
@@ -87,14 +87,14 @@
     const title = $('stateTitle'), detail = $('stateDetail'), box = $('state');
     let text = '状态未知', sub = '', kind = 'unknown';
     if (managerStatus && managerStatus.enabled === false) {
-      text = '已停用'; sub = '用右上开关启用后才能隐藏。';
+      text = '已停用'; sub = '请右上启用';
     } else if (state && state.enabled && !live()) {
-      text = '未就绪'; sub = '隐藏组件正在启动或尚未部署。'; kind = 'warning';
+      text = '未就绪'; sub = '组件未启动'; kind = 'warning';
     } else if (live()) {
-      text = hidden() ? '已隐藏' : '正在显示'; kind = hidden() ? 'hidden' : 'shown';
+      text = hidden() ? '已隐藏' : '显示中'; kind = hidden() ? 'hidden' : 'shown';
       if (state.launcher.error) { sub = state.launcher.error; kind = 'warning'; }
       else if (state.launcher.notificationError) { sub = state.launcher.notificationError; kind = 'warning'; }
-      else if (!state.launcher.trigger) { sub = '没有找到快捷格子，请检查快捷入口。'; kind = 'warning'; }
+      else if (!state.launcher.trigger) { sub = '未找到触发格子'; kind = 'warning'; }
     } else if (state === null && managerStatus && managerStatus.error) {
       sub = managerStatus.error;
     }
@@ -194,12 +194,12 @@
     const list = $('triggerList');
     clear(list);
     if (!catalog) {
-      $('triggerHint').textContent = '启用并就绪后才能读取实际格子，现在只能使用 NFC。';
+      $('triggerHint').textContent = '就绪后可选其他格子，默认 NFC';
       list.appendChild(row('NFC', '默认', input('radio', 'trigger', config.triggerTile === 'nfc',
         () => change(c => { c.triggerTile = 'nfc'; }))));
       return;
     }
-    $('triggerHint').textContent = '这个格子始终显示，用来隐藏和恢复。';
+    $('triggerHint').textContent = '触发格子始终显示';
     catalog.forEach(tile => {
       const selected = tile.nfc ? config.triggerTile === 'nfc' : config.triggerTile === tile.id;
       list.appendChild(row(tileName(tile), tile.nfc ? '默认' : '', input('radio', 'trigger', selected,
@@ -213,7 +213,7 @@
     const list = $('appList');
     clear(list);
     if (!apps) return;
-    $('appsHint').textContent = '隐藏时从应用列表移除，含 OWOrnate 自身。';
+    $('appsHint').textContent = '隐藏后从桌面移除（含自身）';
     const counts = {};
     apps.forEach(a => { counts[a.label] = (counts[a.label] || 0) + 1; });
     const known = new Set(apps.map(a => a.package));
@@ -243,7 +243,7 @@
         event => change(c => toggleIn(c.tiles, id, event.target.checked))))));
       return;
     }
-    $('tilesHint').textContent = '隐藏时从控制中心移除；快捷入口格子始终显示。';
+    $('tilesHint').textContent = '隐藏后从控制中心移除';
     catalog.forEach(tile => {
       const isTrigger = tile.id === trigger;
       const box = input('checkbox', '', !isTrigger && config.tiles.indexOf(tile.id) >= 0,

@@ -146,19 +146,19 @@ final class CaptureManager {
 
     private static String message(String code) {
         if (code == null || code.isEmpty()) return "";
-        if (code.contains("ROOT_REQUIRED")) return "本机授权未完成，请先完成首次部署";
-        if (code.contains("MODULE_DISABLED")) return "截屏录屏模块已停用，请先在 OWOrnate 启用";
-        if (code.contains("DEVICE_UNSUPPORTED")) return "当前仅适配 OPPO Watch 2 / A.92";
-        if (code.contains("CAPTURE_BUSY")) return "录制正在启动或保存，请稍候再试";
-        if (code.contains("STORAGE_LOW")) return "剩余空间不足，请清理空间或选择较低码率";
-        if (code.contains("STORAGE_UNAVAILABLE")) return "无法访问保存目录，请检查存储状态";
-        if (code.contains("STATE_WRITE_FAILED")) return "录制状态未保存，请检查剩余空间后重试";
-        if (code.contains("SCREENSHOT_FAILED")) return "截屏失败，请重试";
+        if (code.contains("ROOT_REQUIRED")) return "需电脑初始化";
+        if (code.contains("MODULE_DISABLED")) return "请先启用截屏与录屏";
+        if (code.contains("DEVICE_UNSUPPORTED")) return "仅支持 OW20W1 / A.92";
+        if (code.contains("CAPTURE_BUSY")) return "录屏正忙，稍后重试";
+        if (code.contains("STORAGE_LOW")) return "空间不足";
+        if (code.contains("STORAGE_UNAVAILABLE")) return "存储不可用";
+        if (code.contains("STATE_WRITE_FAILED")) return "状态写入失败";
+        if (code.contains("SCREENSHOT_FAILED")) return "截屏失败";
         if (code.contains("RECORDING_FAILED") || code.contains("START_FAILED")) {
-            return "录制未完成，请检查剩余空间后重试";
+            return "录屏失败，检查空间";
         }
-        if (code.contains("INTERRUPTED")) return "录制进程已退出，文件保存状态未确认";
-        if (code.contains("STOP_FAILED")) return "停止未确认，请重新打开控制中心重试";
+        if (code.contains("INTERRUPTED")) return "录屏中断，文件可能不完整";
+        if (code.contains("STOP_FAILED")) return "停止失败，请重试";
         return code;
     }
 }

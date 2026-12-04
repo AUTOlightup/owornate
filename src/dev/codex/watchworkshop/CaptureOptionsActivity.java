@@ -66,7 +66,7 @@ public final class CaptureOptionsActivity extends WatchActivity {
                 dp(WorkshopUi.PAGE_SIDE), dp(4));
         LinearLayout footer = new LinearLayout(this);
         footer.setOrientation(LinearLayout.VERTICAL);
-        primary = new WorkshopUi(this, footer).button("正在确认状态…", true, this::primaryAction);
+        primary = new WorkshopUi(this, footer).button("检查中…", true, this::primaryAction);
         ((LinearLayout.LayoutParams) primary.getLayoutParams()).bottomMargin = 0;
         pinBelowContent(footer);
         showPage();
@@ -183,12 +183,12 @@ public final class CaptureOptionsActivity extends WatchActivity {
     }
 
     private void detailsPage() {
-        ui.value("实际分辨率", screenWidth + " × " + screenHeight + " px");
-        ui.value("帧率", "可变帧率，随画面更新");
-        ui.value("格式与时长", "H.264 MP4 · 无声 · 最长3分钟");
-        ui.value("保存位置", "Movies/Screenrecords");
-        ui.text("退出设置后开始录制。再次短按控制中心录屏按钮停止，长按打开本页设置。画质会保留到下一次。");
-        ui.button("返回画质选择", false, () -> {
+        ui.value("分辨率", screenWidth + " × " + screenHeight + " px");
+        ui.value("帧率", "可变");
+        ui.value("格式", "H.264 MP4 · 无声 · 限 3 分钟");
+        ui.value("目录", "Movies/Screenrecords");
+        ui.text("返回后开录，再短按停止，长按调画质");
+        ui.button("返回", false, () -> {
             details = false;
             showPage();
         });
@@ -253,11 +253,11 @@ public final class CaptureOptionsActivity extends WatchActivity {
     }
 
     private String primaryLabel(boolean active) {
-        if (pendingStart) return "正在返回…";
-        if (reading || (!statusConfirmed && readError.isEmpty())) return "正在确认状态…";
-        if (!statusConfirmed) return "重新读取状态";
-        if (active) return "返回原界面";
-        return settingError.isEmpty() ? "开始录屏" : "画质设置不可用";
+        if (pendingStart) return "返回中…";
+        if (reading || (!statusConfirmed && readError.isEmpty())) return "检查中…";
+        if (!statusConfirmed) return "重试";
+        if (active) return "返回";
+        return settingError.isEmpty() ? "开始录屏" : "画质异常";
     }
 
     private void choose(int rate) {

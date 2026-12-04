@@ -50,10 +50,10 @@ final class RuntimeSupport {
                                 context.getSharedPreferences("runtime", 0)
                                         .edit()
                                         .putLong("time", System.currentTimeMillis())
-                                        .putString("result", rc != 0 ? "启动未完成，请重新检查"
-                                                : ready ? "功能已就绪"
-                                                : id.isEmpty() ? "当前无需恢复独立组件"
-                                                : "服务已启动，功能就绪尚未确认，请重新检查");
+                                        .putString("result", rc != 0 ? "启动失败"
+                                                : ready ? "服务正常"
+                                                : id.isEmpty() ? "无需拉起"
+                                                : "服务已起，未就绪");
                         if (boot && !id.isEmpty()) {
                             e.putString("bootId", id).putBoolean("bootReady", ready).remove("bootOk");
                         }
@@ -61,7 +61,7 @@ final class RuntimeSupport {
                     });
         } } catch (Exception e) {
             android.content.SharedPreferences.Editor state = context.getSharedPreferences("runtime", 0)
-                    .edit().putString("result", "启动未完成，请检查本机授权");
+                    .edit().putString("result", "启动失败，检查授权");
             if (boot) state.remove("bootReady").remove("bootOk");
             state.apply();
         } finally {
@@ -70,7 +70,7 @@ final class RuntimeSupport {
     }
 
     static String lastResult(Context context) {
-        return context.getSharedPreferences("runtime", 0).getString("result", "尚无独立启动记录");
+        return context.getSharedPreferences("runtime", 0).getString("result", "无自启记录");
     }
 
     private static String bootId(String raw) {

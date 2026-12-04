@@ -60,7 +60,7 @@
 
     if (status && !status.confirmed) {
       card.className = 'state';
-      title.textContent = status.busy ? '正在读取状态…' : '状态未确认';
+      title.textContent = status.busy ? '读取中…' : '未同步';
       detail.textContent = status.error ? String(status.error) : '';
       return;
     }
@@ -73,7 +73,7 @@
           ' · 剩余 ' + formatMib(liveState.usableKib) +
           ' · 可装约 ' + formatMib(liveState.allocatableKib);
       } else {
-        detail.textContent = '可用页头开关启用';
+        detail.textContent = '请右上启用';
       }
       return;
     }
@@ -82,10 +82,10 @@
     if (liveState) {
       title.textContent = liveState.thresholdMb === 0
         ? '已屏蔽（0 MiB）'
-        : ('当前阈值 ' + liveState.thresholdMb + ' MiB');
+        : ('阈值 ' + liveState.thresholdMb + ' MiB');
       detail.textContent = '剩余 ' + formatMib(liveState.usableKib) +
         ' · 可装约 ' + formatMib(liveState.allocatableKib) +
-        (liveState.hookLive ? ' · SystemUI 已生效' : ' · SystemUI 未就绪');
+        (liveState.hookLive ? ' · SystemUI 生效' : ' · SystemUI 未就绪');
     } else {
       title.textContent = '已启用';
       detail.textContent = '';
@@ -152,12 +152,12 @@
   byId('saveBtn').addEventListener('click', function () {
     var raw = byId('thresholdInput').value.trim();
     if (!/^\d+$/.test(raw)) {
-      showMessage('请输入 0 到 500 之间的整数（MiB）', 'warning');
+      showMessage('限 0–500 整数', 'warning');
       return;
     }
     var mb = parseInt(raw, 10);
     if (mb < 0 || mb > 500) {
-      showMessage('阈值范围限制为 0 到 500 MiB', 'warning');
+      showMessage('限 0–500 整数', 'warning');
       return;
     }
     setThresholdValue(mb);
@@ -171,7 +171,7 @@
       return refreshAll(null);
     }).then(function () {
       showMessage(
-        currentEnabled ? '配置已保存并生效' : '配置已保存，启用插件后生效',
+        currentEnabled ? '已生效' : '已保存，启用后生效',
         'success'
       );
     }).catch(function (err) {
@@ -184,7 +184,7 @@
   byId('refreshBtn').addEventListener('click', function () {
     setControlsDisabled(true);
     refreshAll(null).then(function () {
-      showMessage('空间状态已刷新', 'success');
+      showMessage('已刷新', 'success');
     }).catch(function (err) {
       showMessage(err && err.message ? err.message : String(err), 'warning');
     }).then(function () {

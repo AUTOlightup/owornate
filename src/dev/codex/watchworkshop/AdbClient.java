@@ -155,9 +155,7 @@ final class AdbClient implements Closeable {
                     continue;
                 }
                 if (++attempts > MAX_AUTH_ATTEMPTS) {
-                    throw new IOException("授权失败：" + AdbClient.HOST + ":" + AdbClient.PORT
-                            + " 未接受本应用的公钥。先在电脑侧执行安装脚本，把 "
-                            + RsaKeyStore.COMMENT + " 公钥写入 /data/misc/adb/adb_keys 并重启 adbd。");
+                    throw new IOException("本机 ADB 未授权，请用电脑运行 00-Setup.cmd");
                 }
                 send(CMD_AUTH, AUTH_SIGNATURE, 0, sign(message.data));
                 continue;

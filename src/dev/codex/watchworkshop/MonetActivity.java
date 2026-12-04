@@ -225,10 +225,9 @@ public final class MonetActivity extends WatchActivity implements ModuleManageme
     }
 
     private String statusText() {
-        if (operations.refreshing() && state == null) return "正在读取状态…";
-        if (state == null) return error.isEmpty() ? "运行状态待检查" : "状态读取失败";
-        if (failed()) return "上次：" + state.message + " · 本次读取失败";
-        if (observation.confirmedAt == 0 || operations.refreshing()) return "上次：" + state.message;
+        if (operations.refreshing() && state == null) return "读取中…";
+        if (state == null) return error.isEmpty() ? "未同步" : "读取失败";
+        if (failed() || observation.confirmedAt == 0 || operations.refreshing()) return "缓存：" + state.message;
         return state.message;
     }
 
@@ -255,19 +254,19 @@ public final class MonetActivity extends WatchActivity implements ModuleManageme
                     actions.add(Action.UNINSTALL);
                     actions.add("update".equals(state.kind) ? Action.UPDATE : Action.REPAIR);
                 } else {
-                    limitation = shared ? "共享运行组件不能单独卸载；可停用莫奈，其他功能不受影响。"
-                            : "运行组件来源尚未确认，请重新读取状态。";
+                    limitation = shared ? "共享环境不可单独卸载"
+                            : "组件来源未知，请刷新";
                 }
-            } else if (needsSetup()) limitation = "请先完成管理器首次部署。";
-            else if (incompatible()) limitation = "已有运行组件不兼容，请检查运行环境。";
+            } else if (needsSetup()) limitation = "请先电脑初始化";
+            else if (incompatible()) limitation = "组件冲突，检查环境";
         }
-        String status = failed() ? state == null ? "状态待确认" : "上次：" + state.message : statusText();
+        String status = failed() ? state == null ? "未同步" : "缓存：" + state.message : statusText();
         return new ModuleManagement.State(installed(), enabled, observation.confirmedAt > 0,
                 working(), status, error, moduleError, moduleNotice, limitation, actions);
     }
 
     @Override public String uninstallMessage() {
-        return "卸载莫奈取色后控制中心恢复系统外观。保留管理器、其他功能及保存的配置；表盘会重新加载一次。";
+        return "卸载后恢复原生外观，重载表盘，保留配置";
     }
 
     @Override public void executeManagement(Action action) {
@@ -610,30 +609,29 @@ public final class MonetActivity extends WatchActivity implements ModuleManageme
     private void statusNotes() {
         boolean disabled = state != null && state.activeKnown && !state.active;
         definitionNote(ui);
-        if (disabled) ui.note("已停用，打开右上开关后可调整设置。");
-        else if (!connected && themeMessage.isEmpty() && error.isEmpty() && !working()) ui.note("当前设置尚未确认。");
+        if (disabled) ui.note("已停用，右上开启后可调");
+        else if (!connected && themeMessage.isEmpty() && error.isEmpty() && !working()) ui.note("设置未同步");
         if (!themeMessage.isEmpty()) ui.note(themeMessage, connected ? "" : "warning");
     }
 
     private void themeMore() {
         ModuleManagementUi.status(ui, this);
         statusNotes();
-        ui.button("刷新表盘配色", false, !working() && reachable(), () -> themeAction("preview"));
-        ui.button("恢复上一次设置", false,
+        ui.button("刷新取色", false, !working() && reachable(), () -> themeAction("preview"));
+        ui.button("恢复上次", false,
                 canRollback && connected && reachable() && !working(),
                 () -> go(PAGE_RESTORE));
-        ui.value("当前版本", "莫奈组件 v6");
+        ui.value("当前版本", "组件 v6");
     }
 
     private void themeRestore() {
-        ui.text("恢复上一次设置？");
+        ui.text("恢复上次设置？");
         if (rollbackConfig != null) {
             ui.value("配色方式", ThemeConfig.modeLabel(rollbackConfig.optString("mode")));
             if ("fixed".equals(rollbackConfig.optString("mode"))) ui.value("颜色", rollbackConfig.optString("seedArgb"));
             ui.value("圆角", rollbackConfig.optBoolean("corners") ? "连续圆角" : "原生圆角");
         }
-        ui.note("恢复最近一次成功应用之前的设置。");
-        ui.button("确认恢复", true,
+        ui.button("恢复", true,
                 connected && reachable() && !working() && canRollback && rollbackConfig != null, () -> {
             onBackPressed();
             themeAction("rollback");
@@ -712,7 +710,7 @@ public final class MonetActivity extends WatchActivity implements ModuleManageme
             rowParams.bottomMargin = dp(WorkshopUi.GAP);
             body.addView(line, rowParams);
         }
-        ui.note("选择后自动应用。仅固定配色时生效。");
+        ui.note("点选生效（仅固定颜色）");
     }
 
     private View colorCell(int index) {
@@ -747,47 +745,43 @@ public final class MonetActivity extends WatchActivity implements ModuleManageme
     }
 
     private void installPlan() {
-        ui.value("本次安装", "莫奈取色 · 组件 v6");
-        ui.value("安装步骤", "先保存为停用，再启动并确认运行状态");
-        ui.value("安装来源", "本地插件包");
-        ui.note("基础运行环境已就绪。安装只增加本功能，不改变其他已安装功能。");
-        ui.button("安装并启用", true,
+        ui.hero("palette", "安装莫奈取色", "安装后自动启用，表盘重载一次", "");
+        ui.button("安装", true,
                 managementState().can(Action.INSTALL),
                 () -> moduleAction(Phase.INSTALLING));
-        ui.button("暂不安装", false, this::onBackPressed);
+        ui.button("取消", false, this::onBackPressed);
     }
 
     private void progress() {
         String detail;
         switch (operations.phase()) {
-            case INSTALLING: detail = "部署莫奈组件，再启动并确认运行状态"; break;
-            case UPDATING: detail = "刷新组件文件并保留当前启停选择"; break;
-            case REPAIRING: detail = "刷新运行文件并恢复已启用功能"; break;
-            case UNINSTALLING: detail = "移除莫奈文件并重新加载表盘"; break;
-            default: detail = "正在等待手表确认"; break;
+            case INSTALLING: detail = "部署并启用莫奈…"; break;
+            case UPDATING: detail = "更新组件…"; break;
+            case REPAIRING: detail = "修复组件…"; break;
+            case UNINSTALLING: detail = "卸载并重载表盘…"; break;
+            default: detail = "等待响应…"; break;
         }
-        ui.hero("refresh", "正在应用更改", detail, "");
-        ui.note("完成后显示实际结果，请稍候。");
+        ui.hero("refresh", "应用中…", detail, "");
     }
 
     private void result() {
         if (resultOk) {
-            String detail = "uninstall".equals(resultAction) ? "管理器保留，可在手表上重新安装" : "更改已经应用到手表";
+            String detail = "uninstall".equals(resultAction) ? "可随时重新安装" : "";
             ui.hero("check", resultHeading(), detail, "success");
         } else {
-            ui.hero("warning", "结果待确认", "请重新读取实际状态后再操作。", "warning");
+            ui.hero("warning", "操作失败", "", "warning");
             ui.note(resultError);
         }
-        String label = "uninstall".equals(resultAction) && !installed() ? "返回首页" : "继续配置";
-        ui.button(resultOk ? label : "重新读取状态", true, !working(), this::finishResult);
+        String label = "uninstall".equals(resultAction) && !installed() ? "返回" : "完成";
+        ui.button(resultOk ? label : "刷新状态", true, !working(), this::finishResult);
     }
 
     private String resultHeading() {
         switch (resultAction) {
-            case "rollback": return "已经恢复";
-            case "install": return "安装完成";
-            case "update": return "更新完成";
-            case "repair": return "修复完成";
+            case "rollback": return "已恢复";
+            case "install": return "已安装";
+            case "update": return "已更新";
+            case "repair": return "已修复";
             case "disable": return "已停用";
             case "uninstall": return "已卸载";
             default: return "已生效";

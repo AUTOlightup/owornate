@@ -51,7 +51,7 @@ public final class OWOrnateWidgetProvider extends AppWidgetProvider {
         view.setViewVisibility(R.id.widget_status, options.showStatus ? View.VISIBLE : View.GONE);
         view.setViewVisibility(R.id.widget_theme, options.showTheme ? View.VISIBLE : View.GONE);
         boolean showsState = options.showStatus || options.showTheme;
-        view.setTextViewText(R.id.widget_updated, (showsState ? confirmedText(state) + " · " : "") + "点按编辑");
+        view.setTextViewText(R.id.widget_updated, (showsState ? confirmedText(state) + " · " : "") + "编辑");
         view.setOnClickPendingIntent(R.id.widget_root, settingsIntent(context, id));
         view.setContentDescription(R.id.widget_root, "OWOrnate，"
                 + (options.showStatus ? state.statusText() + "，" : "")
@@ -71,8 +71,8 @@ public final class OWOrnateWidgetProvider extends AppWidgetProvider {
     }
 
     private static String confirmedText(OWOrnateWidgetSnapshot state) {
-        if (state.confirmedAt == 0) return "尚未确认";
-        return new SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(new Date(state.confirmedAt)) + " 确认";
+        if (state.confirmedAt == 0) return "未同步";
+        return new SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(new Date(state.confirmedAt));
     }
 
     private static PendingIntent settingsIntent(Context context, int id) {

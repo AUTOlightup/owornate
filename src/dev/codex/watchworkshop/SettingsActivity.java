@@ -78,7 +78,7 @@ public final class SettingsActivity extends WatchActivity {
     }
 
     static String storeSourceLabel(String url) {
-        if (UpdateClient.DEFAULT_SOURCE.equals(url)) return "官方 GitHub 源";
+        if (UpdateClient.DEFAULT_SOURCE.equals(url)) return "官方源";
         try {
             String host = URI.create(url).getHost();
             return host == null || host.isEmpty() ? url : host;
@@ -302,7 +302,7 @@ public final class SettingsActivity extends WatchActivity {
             case SECTION_TECHNICAL: return "技术详情";
             case SECTION_LICENSES: return "开源许可";
             case SECTION_EXPORT: return "导出配置";
-            case SECTION_STORE_SOURCE: return "插件商店源";
+            case SECTION_STORE_SOURCE: return "商店源";
             default: return "设置";
         }
     }
@@ -312,13 +312,13 @@ public final class SettingsActivity extends WatchActivity {
         ui.row("首次设置", "", "book", () -> go(SECTION_GUIDE));
         ui.row("技术详情", "", "info", () -> go(SECTION_TECHNICAL));
         ui.row("开源许可", "", "file", () -> go(SECTION_LICENSES));
-        ui.row("插件商店源", storeSourceLabel(storeSource(this)), "compass", () -> {
+        ui.row("商店源", storeSourceLabel(storeSource(this)), "compass", () -> {
             storeSourceDraft = storeSource(this);
             storeSourceError = "";
             storeSourceNotice = "";
             go(SECTION_STORE_SOURCE);
         });
-        ui.row("管理器更新", "", "info", () -> startActivity(new Intent(this, UpdateActivity.class)));
+        ui.row("检查更新", "", "info", () -> startActivity(new Intent(this, UpdateActivity.class)));
         ui.title("关于 OWOrnate");
         ui.value("版本", appVersion(this));
         ui.note("手表插件管理器");
@@ -329,38 +329,34 @@ public final class SettingsActivity extends WatchActivity {
         boolean probeFailed = !probeError.isEmpty();
         boolean moduleFailed = summary.anyReadFailed();
         if (reading) {
-            ui.hero("scan", "正在检查", "读取设备、授权和模块状态。", "");
+            ui.hero("scan", "检查中…", "", "");
         } else if (probeFailed || moduleFailed) {
-            ui.hero("key", "状态读取未完成", "设备检查与功能状态分别显示在下方。", "warning");
+            ui.hero("key", "读取失败", "", "warning");
             if (probeFailed) {
-                ui.note("设备检查或授权失败：" + probeError, "warning");
-                ui.row("首次设置", "查看部署步骤", "book", () -> go(SECTION_GUIDE));
+                ui.note("环境检测失败：" + probeError, "warning");
+                ui.row("首次设置", "", "book", () -> go(SECTION_GUIDE));
             }
             if (moduleFailed) {
-                ui.note("功能状态读取失败。已确认的旧值仍保留，不影响其他功能。");
                 if (summary.monet != null && !summary.monet.error.isEmpty()) ui.note(summary.monet.error, "warning");
                 if (summary.widgets != null && !summary.widgets.error.isEmpty()) ui.note("小组件：" + summary.widgets.error, "warning");
                 if (summary.capture != null && !summary.capture.error.isEmpty()) ui.note("截屏与录屏：" + summary.capture.error, "warning");
             }
         } else if (summary.needsSetup()) {
-            ui.hero("key", "需要首次部署", "完成管理器首次部署后，可在手表分别安装功能。", "warning");
-            ui.row("首次设置", "查看部署步骤", "book", () -> go(SECTION_GUIDE));
+            ui.hero("key", "需电脑初始化", "电脑运行 00-Setup.cmd", "warning");
+            ui.row("首次设置", "", "book", () -> go(SECTION_GUIDE));
         } else if (summary.managerReady()) {
             int count = summary.installedCount(pluginsLoaded ? localPlugins : null);
             String detail = count == 0
-                    ? "运行环境已就绪 · 可从插件商店或本地导入插件"
-                    : count + " 项功能已纳入管理";
-            ui.hero("shield", "管理器已就绪", detail, "success");
-            ui.value("莫奈确认时间", time(summary.monet == null ? 0 : summary.monet.confirmedAt));
+                    ? "前往商店安装插件"
+                    : "已装 " + count + " 项";
+            ui.hero("shield", "环境就绪", detail, "success");
             ui.button("插件商店", true, () -> startActivity(StoreActivity.intent(this)));
-            ui.button("返回首页", false, () -> startActivity(new Intent(this, MainActivity.class)
+            ui.button("回首页", false, () -> startActivity(new Intent(this, MainActivity.class)
                     .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP)));
         } else if (summary.incompatible()) {
-            ui.hero("warning", "运行组件需要检查", "现有文件不兼容或来源无法确认。", "warning");
-            ui.note("可重新读取状态；若仍失败，请用电脑检查首次部署与运行组件版本。");
+            ui.hero("warning", "组件冲突", "请用电脑排查", "warning");
         } else if (summary.monet != null && summary.monet.value != null) {
-            ui.hero("key", "状态待确认", summary.monet.value.message, "warning");
-            ui.value("莫奈确认时间", time(summary.monet.confirmedAt));
+            ui.hero("key", "未同步", summary.monet.value.message, "warning");
         } else {
             ui.note("尚未执行检查。");
         }
@@ -368,7 +364,7 @@ public final class SettingsActivity extends WatchActivity {
             device();
             ui.button("重新检查", false, !repairing && !working(), this::recheck);
             if (summary.monet != null && summary.monet.value != null && "own".equals(summary.monet.value.owner)) {
-                ui.button(repairing ? "正在恢复启动…" : "恢复独立组件启动", false,
+                ui.button(repairing ? "拉起中…" : "拉起服务", false,
                         !repairing && !working(), this::repairRuntime);
                 ui.note(RuntimeSupport.lastResult(this));
             }
@@ -381,12 +377,12 @@ public final class SettingsActivity extends WatchActivity {
         ui.value("Android", Build.VERSION.RELEASE + " / API " + Build.VERSION.SDK_INT);
         ui.value("ABI", android.text.TextUtils.join(", ", Build.SUPPORTED_ABIS));
         DisplayMetrics m = getResources().getDisplayMetrics();
-        ui.value("当前画布", m.widthPixels + " × " + m.heightPixels + "px / density " + m.density);
+        ui.value("屏幕", m.widthPixels + " × " + m.heightPixels + "px / density " + m.density);
         StatFs stat = new StatFs(getFilesDir().getAbsolutePath());
         ui.value("可用空间", (stat.getAvailableBytes() / 1024 / 1024) + " MB");
-        ui.value("适配范围", "OPPO Watch 2 46mm / A.92");
-        ui.value("负一屏小组件", widgetStatusText());
-        ui.value("截屏与录屏", captureStatusText());
+        ui.value("适配", "OW20W1 / A.92");
+        ui.value("小组件", widgetStatusText());
+        ui.value("截屏录屏", captureStatusText());
     }
 
     private String widgetStatusText() {
@@ -400,14 +396,14 @@ public final class SettingsActivity extends WatchActivity {
     }
 
     private static String widgetShortState(String host, String owner) {
-        if ("ready".equals(host)) return "shared".equals(owner) ? "已接入 · 共享组件" : "已接入";
-        if ("installed".equals(host)) return "已接入（表盘加载未确认）";
-        if ("disabled".equals(host)) return "已安装 · 已停用";
-        if ("update".equals(host)) return "已安装 · 可更新";
+        if ("ready".equals(host)) return "shared".equals(owner) ? "已接入 · 共享" : "已接入";
+        if ("installed".equals(host)) return "已接入 · 未就绪";
+        if ("disabled".equals(host)) return "已停用";
+        if ("update".equals(host)) return "可更新";
         if ("available".equals(host)) return "未接入";
-        if ("setup".equals(host)) return "首次使用需要部署管理器";
-        if ("conflict".equals(host)) return "已有运行组件不兼容";
-        return "状态待确认";
+        if ("setup".equals(host)) return "需初始化";
+        if ("conflict".equals(host)) return "组件冲突";
+        return "未同步";
     }
 
     private String captureStatusText() {
@@ -417,11 +413,9 @@ public final class SettingsActivity extends WatchActivity {
     }
 
     private void guide() {
-        ui.hero("book", "只需部署一次", "之后在手表上安装和管理优化。", "");
-        ui.text("1. 在已 root 的手表上，使用电脑完成管理器首次部署。\n2. 回到 OWOrnate，导入或管理所需插件。\n3. 莫奈取色、负一屏小组件、截屏与录屏可按任意顺序安装。");
-        ui.note("首次部署入口：Windows 包内的 00-Setup.cmd。完成后，安装功能无需电脑或联网。");
-        ui.text("每个功能独立显示安装、启用、停用和更新状态；共享运行组件不能单独卸载，可停用其中的功能。");
-        ui.button("重新检查", true, () -> {
+        ui.hero("book", "电脑初始化一次", "之后全在手表操作", "");
+        ui.text("1. 电脑运行 00-Setup.cmd\n2. 商店下载或本地导入插件\n3. 各项功能独立启停");
+        ui.button("检查环境", true, () -> {
             go(SECTION_CHECK);
             recheck();
         });
@@ -430,37 +424,36 @@ public final class SettingsActivity extends WatchActivity {
     private void technical() {
         ui.value("App", "OWOrnate / " + appVersion(this));
         ui.value("包名", getPackageName());
-        ui.value("本机通道", AdbClient.HOST + ":" + AdbClient.PORT + " · root adbd");
-        ui.value("截屏与录屏", captureStatusText());
+        ui.value("通道", AdbClient.HOST + ":" + AdbClient.PORT + " · root");
+        ui.value("截屏录屏", captureStatusText());
         if (summary.capture != null && !summary.capture.error.isEmpty()) {
             ui.note("截屏与录屏：" + summary.capture.error, "warning");
         }
         if (snapshot != null) {
             ui.value("组件指纹", snapshot.optString("themeSha", "未读取"));
-            ui.value("设备检查时间", time(snapshot.optLong("checkedAt")));
+            ui.value("检测时间", time(snapshot.optLong("checkedAt")));
         }
-        ui.button("导出当前配置", false, !exporting && monetReachable(), this::exportDraft);
-        ui.value("启动记录", RuntimeSupport.lastResult(this));
+        ui.button("导出配置", false, !exporting && monetReachable(), this::exportDraft);
+        ui.value("服务状态", RuntimeSupport.lastResult(this));
         SharedPreferences r = getSharedPreferences("runtime", 0);
-        ui.value("系统启动记录", r.getString("bootId", "").isEmpty() ? "尚无本包独立启动记录"
-                : r.getBoolean("bootReady", false) ? "上次启动功能已就绪 · 当前启动请用电脑验证" : "上次启动的功能就绪未确认");
+        ui.value("开机自启", r.getString("bootId", "").isEmpty() ? "无记录"
+                : r.getBoolean("bootReady", false) ? "上次正常" : "上次未就绪");
     }
 
     private void exportPage() {
-        ui.text("配置已导出");
-        ui.note("这是当前已确认设置的快照，导出文件不执行更改。");
+        ui.text("已导出");
         String path = exportPath.isEmpty() ? prefs.getString("lastExport", "") : exportPath;
-        ui.value("保存位置", path);
-        ui.button("复制文件路径", false, () -> {
+        ui.value("路径", path);
+        ui.button("复制路径", false, () -> {
             ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
             clipboard.setPrimaryClip(ClipData.newPlainText("配置路径", path));
-            Toast.makeText(this, "路径已复制", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "已复制", Toast.LENGTH_SHORT).show();
         });
     }
 
     private void storeSourcePage() {
         String current = storeSource(this);
-        ui.value("当前插件源", storeSourceLabel(current));
+        ui.value("当前", storeSourceLabel(current));
         if (!storeSourceError.isEmpty()) ui.note(storeSourceError, "warning");
         if (!storeSourceNotice.isEmpty()) ui.note(storeSourceNotice, "success");
         EditText input = ui.input("https://...", storeSourceDraft.isEmpty() ? current : storeSourceDraft,
@@ -473,7 +466,7 @@ public final class SettingsActivity extends WatchActivity {
                 storeSourceDraft = s == null ? "" : s.toString();
             }
         });
-        ui.button("保存插件源", true, () -> {
+        ui.button("保存", true, () -> {
             String next = input.getText() == null ? "" : input.getText().toString().trim();
             storeSourceDraft = next;
             storeSourceError = "";
@@ -486,17 +479,17 @@ public final class SettingsActivity extends WatchActivity {
                 return;
             }
             prefs.edit().putString(PREF_STORE_SOURCE, next).apply();
-            storeSourceNotice = "插件商店源已保存";
+            storeSourceNotice = "已保存";
             render();
         });
-        ui.button("恢复默认源", false, () -> {
+        ui.button("恢复默认", false, () -> {
             prefs.edit().remove(PREF_STORE_SOURCE).apply();
             storeSourceDraft = UpdateClient.DEFAULT_SOURCE;
             storeSourceError = "";
-            storeSourceNotice = "已恢复官方默认源";
+            storeSourceNotice = "已恢复默认";
             render();
         });
-        ui.note("支持自定义 HTTPS 清单 URL 或 GitHub Releases API 地址；用于插件商店、管理器更新及未声明独立更新源的插件，不影响自带更新源的第三方插件。");
+        ui.note("支持 HTTPS 清单或 GitHub Releases API");
     }
 
     private void licenses() {

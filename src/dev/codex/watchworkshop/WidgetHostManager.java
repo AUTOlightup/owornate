@@ -64,7 +64,7 @@ final class WidgetHostManager {
                         QUICK_TOTAL_MS);
                 if (adb.exitCode() != 0 || output.contains("Error:")
                         || output.contains("Exception")) {
-                    throw new IOException("系统卡片编辑页未打开，请从负一屏进入编辑");
+                    throw new IOException("无法打开卡片编辑页");
                 }
                 return null;
             });
@@ -105,11 +105,11 @@ final class WidgetHostManager {
         Status before = check(context);
         if (!before.installed()) throw new IOException("小组件尚未安装");
         if (!"own".equals(before.owner)) {
-            throw new IOException("共享运行组件的负一屏开关由共享组件管理，本管理器不能单独启停");
+            throw new IOException("共享环境不可单独启停");
         }
         Status after = mutate(context, enabled ? "enable" : "disable", LIFECYCLE_READ_MS,
                 LIFECYCLE_TOTAL_MS);
-        if (after.enabled() != enabled) throw new IOException("小组件开关未确认，请重试");
+        if (after.enabled() != enabled) throw new IOException("小组件开关失败，请重试");
         return after;
     }
 
@@ -119,8 +119,8 @@ final class WidgetHostManager {
         if (!before.installed()) throw new IOException("小组件尚未安装");
         if (!"own".equals(before.owner)) {
             throw new IOException(before.owner.isEmpty()
-                    ? "无法确认运行组件来源；刷新状态后再试"
-                    : "共享运行组件不能单独卸载或启停小组件；可在管理页重新接入");
+                    ? "组件来源未知，请刷新"
+                    : "共享环境不可单独卸载");
         }
         return mutate(context, "uninstall", LIFECYCLE_READ_MS, LIFECYCLE_TOTAL_MS);
     }
@@ -187,7 +187,7 @@ final class WidgetHostManager {
                 }
                 RuntimeStateStore.recordCapture(context, after);
                 if (before.enabledKnown() && after.enabled() != before.enabled()) {
-                    throw new IOException("更新未完成，原启停状态未能保留");
+                    throw new IOException("更新失败，原启停状态未保留");
                 }
             } catch (Exception e) {
                 readCaptureAfterFailure(context);
@@ -202,7 +202,7 @@ final class WidgetHostManager {
             synchronized (RuntimeSupport.LOCK) {
                 if (!enabled) {
                     CaptureManager.Status result = CaptureManager.stop(context);
-                    if (result.active()) throw new IOException("录屏正在保存，完成后再停用模块");
+                    if (result.active()) throw new IOException("录屏保存中，请稍后停用");
                 }
                 run(context, enabled ? "capture-enable" : "capture-disable",
                         LIFECYCLE_READ_MS, LIFECYCLE_TOTAL_MS);
@@ -210,7 +210,7 @@ final class WidgetHostManager {
                         QUICK_TOTAL_MS);
                 RuntimeStateStore.recordCapture(context, after);
                 if (after.enabled() != enabled) {
-                    throw new IOException("模块开关未确认，请重试");
+                    throw new IOException("开关失败，请重试");
                 }
             }
         }
@@ -225,16 +225,16 @@ final class WidgetHostManager {
                 if (!before.installed()) throw new IOException("截屏与录屏尚未安装");
                 if (!"own".equals(before.owner)) {
                     throw new IOException(before.owner.isEmpty()
-                            ? "无法确认运行组件来源；刷新状态后再试"
-                            : "共享运行组件不能单独卸载，可停用截屏与录屏");
+                            ? "组件来源未知，请刷新"
+                            : "共享环境不可单独卸载");
                 }
                 CaptureManager.Status recording = CaptureManager.stop(context);
-                if (recording.active()) throw new IOException("录屏正在保存，完成后再卸载模块");
+                if (recording.active()) throw new IOException("录屏保存中，请稍后卸载");
                 run(context, "capture-uninstall", LIFECYCLE_READ_MS, LIFECYCLE_TOTAL_MS);
                 CaptureModuleState after = captureStatus(context, "capture-check", QUICK_READ_MS,
                         QUICK_TOTAL_MS);
                 RuntimeStateStore.recordCapture(context, after);
-                if (after.installed()) throw new IOException("卸载未确认，请刷新状态");
+                if (after.installed()) throw new IOException("卸载失败，请刷新状态");
             }
         }
     }
@@ -272,8 +272,8 @@ final class WidgetHostManager {
             RuntimeStateStore.recordCapture(context, after);
             if (!after.enabled() || (requireReady && !after.live())) {
                 throw new IOException(requireReady
-                        ? "模块文件已保存，启动未确认；请重新接入恢复"
-                        : "模块更新未确认，请刷新状态");
+                        ? "组件启动未就绪，请重新接入"
+                        : "更新失败，请刷新状态");
             }
         }
     }
@@ -301,10 +301,10 @@ final class WidgetHostManager {
             String owner = lines.length > 1 ? lines[1].trim() : "";
             if (!oneOf(kind, "available", "ready", "installed", "disabled", "update", "setup",
                     "conflict")) {
-                throw new IOException("未收到完整的截屏录屏状态，请重新读取");
+                throw new IOException("截屏录屏状态异常，请刷新");
             }
             if (!owner.isEmpty() && !oneOf(owner, "own", "shared")) {
-                throw new IOException("未收到可确认的运行组件来源，请重新读取");
+                throw new IOException("组件来源未知，请刷新");
             }
             return new CaptureModuleState(kind, owner);
         });
@@ -343,7 +343,7 @@ final class WidgetHostManager {
 
     private static Status parseStatus(String output, String action) throws IOException {
         String[] lines = output.split("\\r?\\n");
-        if (lines.length < 2) throw new IOException("未收到完整的接入状态，请重新读取");
+        if (lines.length < 2) throw new IOException("小组件状态异常，请刷新");
         String host = lines[0].trim(), keep = lines[1].trim();
         // 共享 v13 的既有 check 只输出两行；新独立运行组件才附加第三行 owner。
         String owner = lines.length > 2 ? lines[2].trim() : "shared";
@@ -351,10 +351,10 @@ final class WidgetHostManager {
         if (!oneOf(host, "available", "installed", "ready", "disabled", "update", "setup",
                 "conflict")
                 || (!oneOf(keep, "present", "missing", "unavailable") && !added)) {
-            throw new IOException("未收到完整的接入状态，请重新读取");
+            throw new IOException("小组件状态异常，请刷新");
         }
         if (!owner.isEmpty() && !oneOf(owner, "own", "shared")) {
-            throw new IOException("未收到可确认的运行组件来源，请重新读取");
+            throw new IOException("组件来源未知，请刷新");
         }
         return new Status(host, keep, owner);
     }

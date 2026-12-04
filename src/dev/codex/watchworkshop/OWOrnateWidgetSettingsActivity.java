@@ -84,14 +84,14 @@ public final class OWOrnateWidgetSettingsActivity extends WatchActivity {
             reading = false;
             if (problem != null) {
                 readFailed = true;
-                readNote = "读取未完成：" + message(problem);
+                readNote = "读取失败：" + message(problem);
             } else if (state.installed() && state.activeKnown) {
-                readNote = "已确认：莫奈" + (state.active ? "已启用。" : "已停用。");
+                readNote = "莫奈" + (state.active ? "已启用" : "已停用");
             } else if ("available".equals(state.kind)) {
-                readNote = "已确认：莫奈未安装。";
+                readNote = "莫奈未安装";
             } else {
                 readFailed = true;
-                readNote = "未确认：" + state.message;
+                readNote = "未同步：" + state.message;
             }
             render();
         });
@@ -112,8 +112,8 @@ public final class OWOrnateWidgetSettingsActivity extends WatchActivity {
                 () -> apply(showStatus, !showTheme, showVersion));
         ui.toggle("显示版本", "", showVersion,
                 () -> apply(showStatus, showTheme, !showVersion));
-        ui.caption("修改即时生效。状态与配色显示上次确认结果。");
-        ui.button(reading ? "正在读取…" : "读取最新状态", false, !reading, this::readLatest);
+        ui.caption("即时生效");
+        ui.button(reading ? "刷新中…" : "刷新状态", false, !reading, this::readLatest);
         if (!readNote.isEmpty()) ui.note(readNote, readFailed ? "danger" : "");
     }
 }

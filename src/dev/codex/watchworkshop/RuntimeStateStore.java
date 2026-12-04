@@ -20,7 +20,7 @@ final class RuntimeStateStore {
 
     private static final String MONET_ENABLED = "monetEnabled";
     private static final Domain<ModuleState> MONET = new Domain<ModuleState>(
-            "monet", "已保存的莫奈状态无法读取，请重新检查", "Cannot encode module observation",
+            "monet", "莫奈缓存损坏，请刷新", "Cannot encode module observation",
             RuntimeStateStore::legacyMonet) {
         @Override
         ModuleState decode(JSONObject value) throws Exception {
@@ -56,7 +56,7 @@ final class RuntimeStateStore {
 
     private static final Domain<WidgetHostManager.Status> WIDGETS =
             new Domain<WidgetHostManager.Status>(
-                    "widgets", "已保存的小组件状态无法读取，请重新检查", "Cannot encode widget observation",
+                    "widgets", "小组件缓存损坏，请刷新", "Cannot encode widget observation",
                     RuntimeStateStore::legacyWidgets) {
                 @Override
                 WidgetHostManager.Status decode(JSONObject value) throws Exception {
@@ -74,7 +74,7 @@ final class RuntimeStateStore {
             };
 
     private static final Domain<CaptureModuleState> CAPTURE = new Domain<CaptureModuleState>(
-            "capture", "已保存的截屏录屏模块状态无法读取，请重试", "Cannot encode capture module observation",
+            "capture", "截屏缓存损坏，请刷新", "Cannot encode capture module observation",
             null) {
         @Override
         CaptureModuleState decode(JSONObject value) throws Exception {
@@ -192,11 +192,11 @@ final class RuntimeStateStore {
         // 两份旧缓存可能互相矛盾，也没有共同的观察时间。
         if (moduleKind(kind)) {
             value = new ModuleState(kind, old.getBoolean("monetActive", false),
-                    old.getString("monetMessage", "待重新确认"), old.getBoolean("monetKnown", false), null);
+                    old.getString("monetMessage", "未同步"), old.getBoolean("monetKnown", false), null);
         } else {
             kind = card.getString("kind", "");
             if (moduleKind(kind)) {
-                value = new ModuleState(kind, card.getBoolean("active", false), "待重新确认",
+                value = new ModuleState(kind, card.getBoolean("active", false), "未同步",
                         card.getBoolean("known", false), legacyCardTheme(card));
             }
         }
@@ -316,10 +316,10 @@ final class RuntimeStateStore {
     }
 
     private static String message(Exception error) {
-        if (error instanceof java.net.ConnectException) return "本机连接失败，请检查连接或授权后重试";
-        if (error instanceof java.net.SocketTimeoutException) return "读取状态超时，请重试";
+        if (error instanceof java.net.ConnectException) return "本机连接失败，检查初始化";
+        if (error instanceof java.net.SocketTimeoutException) return "读取超时，请重试";
         return error.getMessage() == null || error.getMessage().isEmpty()
-                ? "状态读取失败，请重试"
+                ? "读取失败，请重试"
                 : error.getMessage();
     }
 }

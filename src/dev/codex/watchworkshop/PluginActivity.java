@@ -141,33 +141,33 @@ public final class PluginActivity extends WatchActivity implements ModuleManagem
                 actions.retainAll(EnumSet.of(Action.REFRESH, Action.UNINSTALL));
             }
             return new State(true, launcherState == null ? null : launcherState.enabled, confirmed, busy,
-                    launcherState == null ? "载荷已导入 · 部署状态待确认" : launcherState.text,
+                    launcherState == null ? "已导入 · 未同步" : launcherState.text,
                     error, operationError, notice, launcherState == null ? ""
-                            : "shared".equals(launcherState.owner) ? "共享环境；导入包尚未部署。"
+                            : "shared".equals(launcherState.owner) ? "共享环境，未部署"
                             : launcherState.limitation(), actions);
         }
         EnumSet<Action> actions = EnumSet.of(Action.REFRESH);
         if (manifest != null) actions.addAll(EnumSet.of(Action.ENABLE, Action.DISABLE, Action.UNINSTALL));
-        String status = !confirmed ? "状态待确认" : Boolean.TRUE.equals(enabled) ? "已启用" : "已停用";
+        String status = !confirmed ? "未同步" : Boolean.TRUE.equals(enabled) ? "已启用" : "已停用";
         return new State(manifest != null, enabled, confirmed, busy, status, error, operationError,
                 notice, "", actions, true);
     }
 
     @Override public String uninstallMessage() {
         if (launcher()) return launcherState != null && launcherState.installed && "own".equals(launcherState.owner)
-                ? "先卸载此功能的自有运行载荷，确认后移除导入包。其他插件、主题、卡片和媒体保留。"
-                : "移除此导入包，保留数据；当前共享运行组件不受影响。";
-        return "先运行插件的停用与卸载清理，确认停用后移除安装包。插件配置和数据保留；清理失败则保留安装包。";
+                ? "卸载组件并移除插件包，保留数据"
+                : "移除插件包，不影响共享环境";
+        return "停用清理后卸载，保留数据";
     }
 
     @Override public String actionLabel(Action action) {
         if (action == Action.UNINSTALL) {
-            if (!launcher()) return "卸载插件";
+            if (!launcher()) return "卸载";
             return launcherState != null && launcherState.installed && "own".equals(launcherState.owner)
                     ? "卸载插件及组件" : "移除插件包";
         }
-        if (launcher() && action == Action.UPDATE) return "更新运行组件";
-        if (launcher() && action == Action.INSTALL) return "部署运行组件";
+        if (launcher() && action == Action.UPDATE) return "更新组件";
+        if (launcher() && action == Action.INSTALL) return "部署组件";
         return action.label;
     }
 
@@ -194,12 +194,12 @@ public final class PluginActivity extends WatchActivity implements ModuleManagem
                 if (action == Action.REFRESH) error = message(problem);
                 else operationError = message(problem);
             } else if (action == Action.UNINSTALL) {
-                Toast.makeText(this, "本地插件包已移除，配置与数据保留。", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "已移除，数据保留", Toast.LENGTH_LONG).show();
                 finish();
                 return;
             } else {
                 launcherState = result;
-                if (action != Action.REFRESH) notice = "操作已完成，状态已重新确认。";
+                if (action != Action.REFRESH) notice = "已完成";
             }
             render();
         });
@@ -224,14 +224,14 @@ public final class PluginActivity extends WatchActivity implements ModuleManagem
                 else operationError = message(problem);
             } else if ("uninstall".equals(action)) {
                 if (page) PluginPageActivity.forgetStorage(id);
-                Toast.makeText(this, "插件已卸载，配置与数据保留。", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "已卸载，数据保留", Toast.LENGTH_LONG).show();
                 finish();
                 return;
             } else if ("configure".equals(action)) {
                 config = new LinkedHashMap<>(next);
-                notice = "设置已保存。";
+                notice = "已保存";
             } else if (!"status".equals(action)) {
-                notice = state ? "插件已启用。" : "插件已停用。";
+                notice = state ? "已启用" : "已停用";
             }
             render();
         });
@@ -306,7 +306,7 @@ public final class PluginActivity extends WatchActivity implements ModuleManagem
     }
 
     private void checkUpdates() {
-        ui.button("检查插件包更新", false, !busy, () -> startActivity(
+        ui.button("检查更新", false, !busy, () -> startActivity(
                 new Intent(this, UpdateActivity.class).putExtra("pluginId", manifest.id)));
     }
 
@@ -322,20 +322,19 @@ public final class PluginActivity extends WatchActivity implements ModuleManagem
             technicalExpanded = !technicalExpanded; render();
         });
         if (!technicalExpanded) return;
-        ui.value("插件标识", manifest.id);
-        ui.value("运行方式", manifest.runtime);
-        ui.value("版本代码", String.valueOf(manifest.versionCode));
-        if (manifest.restoreOnBoot) ui.caption("开启后记住状态，重启自动恢复；手动停用后不再恢复。");
+        ui.value("ID", manifest.id);
+        ui.value("运行时", manifest.runtime);
+        ui.value("版本码", String.valueOf(manifest.versionCode));
+        if (manifest.restoreOnBoot) ui.caption("开启后开机自启，停用后取消");
         if (pagePlugin()) {
-            ui.value("页面入口", manifest.pageEntry);
-            ui.value("页面可调用的操作", manifest.operations.isEmpty() ? "无"
+            ui.value("入口", manifest.pageEntry);
+            ui.value("操作", manifest.operations.isEmpty() ? "无"
                     : android.text.TextUtils.join("、", manifest.operations));
             if (!manifest.targets.isEmpty()) {
-                ui.value("驻留组件", android.text.TextUtils.join("、", manifest.targets));
+                ui.value("注入进程", android.text.TextUtils.join("、", manifest.targets));
             }
         }
         if (!manifest.updateUrl.isEmpty()) ui.value("更新源", manifest.updateUrl);
-        if (launcher()) ui.caption("在 Launcher 内运行，启停与部署由管理器处理。");
         if (launcherState != null && !launcherState.limitation().isEmpty()) {
             ui.caption(launcherState.limitation());
         }

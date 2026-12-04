@@ -12,7 +12,7 @@ import java.io.IOException;
 /** Explicit check -> download -> review -> install, with no background update scheduling. */
 public final class UpdateActivity extends WatchActivity {
     private static final int ALLOW_INSTALL = 91, INSTALL = 92;
-    private String pluginId = "", title = "管理器更新", source = "", currentName = "";
+    private String pluginId = "", title = "检查更新", source = "", currentName = "";
     private String status = "", error = "";
     private int currentVersion;
     private boolean busy, readyApk;
@@ -43,7 +43,7 @@ public final class UpdateActivity extends WatchActivity {
         } else {
             PluginManifest plugin = ExternalPlugins.repository(this).load(pluginId);
             if (plugin == null) throw new IOException("插件已移除");
-            title = plugin.name + "更新";
+            title = plugin.name + " 更新";
             currentName = plugin.versionName;
             currentVersion = plugin.versionCode;
             source = plugin.updateUrl.isEmpty() ? SettingsActivity.storeSource(this) : plugin.updateUrl;
@@ -55,14 +55,14 @@ public final class UpdateActivity extends WatchActivity {
     private void check() {
         if (busy) return;
         try { loadCurrent(); } catch (Exception problem) { error = message(problem); render(); return; }
-        busy = true; error = ""; release = null; status = "正在检查更新…";
+        busy = true; error = ""; release = null; status = "检查中…";
         render();
         String url = source, id = pluginId.isEmpty() ? UpdateClient.MANAGER_ID : pluginId;
         int version = currentVersion;
         inBackground(DeviceQueues.NETWORK, () -> client.check(url, id, version), (result, problem) -> {
             busy = false;
             if (problem != null) { status = ""; error = message(problem); }
-            else { release = result; status = result == null ? "更新源没有更高版本。" : "发现可用更新。"; }
+            else { release = result; status = result == null ? "已是最新" : "有新版本"; }
             render();
         });
     }
@@ -70,7 +70,7 @@ public final class UpdateActivity extends WatchActivity {
     private void download() {
         if (busy || release == null) return;
         UpdateClient.Release chosen = release;
-        busy = true; error = ""; status = "正在下载并校验…"; readyApk = false;
+        busy = true; error = ""; status = "下载校验中…"; readyApk = false;
         render();
         android.content.Context app = getApplicationContext();
         String id = pluginId;
@@ -101,7 +101,7 @@ public final class UpdateActivity extends WatchActivity {
             } else {
                 readyApk = true;
                 apkVersionName = chosen.versionName;
-                status = "下载完成，包名、版本和原签名已校验。确认后由系统安装器覆盖升级，保留应用数据。";
+                status = "校验通过，可安装";
                 render();
             }
         });
@@ -112,13 +112,13 @@ public final class UpdateActivity extends WatchActivity {
         try {
             UpdateApkProvider.validate(this, UpdateApkProvider.apk(this));
             if (!getPackageManager().canRequestPackageInstalls()) {
-                status = "请允许 OWOrnate 安装更新，返回后再次点击确认安装。";
+                status = "请授权安装未知应用后重试";
                 Uri packageUri = Uri.parse("package:" + getPackageName());
                 try {
                     startActivityForResult(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                             packageUri), ALLOW_INSTALL);
                 } catch (ActivityNotFoundException | SecurityException unavailable) {
-                    status = "请在应用信息中开启“允许来自此来源的应用”，返回后再次确认安装。";
+                    status = "请授权安装未知应用后重试";
                     startActivityForResult(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                             packageUri), ALLOW_INSTALL);
                 }
@@ -135,7 +135,7 @@ public final class UpdateActivity extends WatchActivity {
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
         if (request == INSTALL) {
-            status = result == RESULT_OK ? "安装流程已完成。" : "安装已取消或未完成，当前版本保持不变。";
+            status = result == RESULT_OK ? "已安装" : "已取消";
             try { loadCurrent(); } catch (Exception problem) { error = message(problem); }
         }
         render();
@@ -144,22 +144,21 @@ public final class UpdateActivity extends WatchActivity {
     private void render() {
         rebuild("updates", () -> {
             ui.header(title, false, this::onBackPressed, null);
-            ui.value("当前版本", currentName + " (" + currentVersion + ")");
+            ui.value("当前", currentName + " (" + currentVersion + ")");
             if (!status.isEmpty()) ui.note(status);
             if (!error.isEmpty()) ui.note(error, "warning");
             if (release != null) {
-                ui.value("新版本", release.versionName + " (" + release.versionCode + ")");
+                ui.value("最新", release.versionName + " (" + release.versionCode + ")");
                 if (!release.notes.isEmpty()) ui.note(release.notes);
-                ui.button("下载更新", true, !busy, this::download);
+                ui.button("下载", true, !busy, this::download);
             }
             if (readyApk) {
-                ui.value("已下载版本", apkVersionName);
-                ui.button("确认安装管理器更新", true, !busy, this::install);
+                ui.value("已下载", apkVersionName);
+                ui.button("安装", true, !busy, this::install);
             }
             ui.button("检查更新", false, !busy, this::check);
-            ui.value("更新源", source);
-            ui.note(pluginId.isEmpty() ? "检查不会自动安装。更新沿用当前签名并保留数据。"
-                    : "下载后还需确认升级。脚本插件请先停用；Launcher 包升级后按需另行更新组件。");
+            ui.value("源", source);
+            if (pluginId.isEmpty()) ui.note("同签覆盖，保留数据");
         });
     }
 }

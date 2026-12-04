@@ -39,14 +39,14 @@
   <label class="ow-row">
     <span class="ow-row-main">
       <span class="ow-row-title">屏蔽低空间弹窗</span>
-      <span class="ow-row-sub">仅阻止 SystemUI 弹出清理提示，不影响安装阈值</span>
+      <span class="ow-row-sub">仅拦弹窗，不改阈值</span>
     </span>
     <input id="suppressPopup" class="ow-switch" type="checkbox" disabled>
   </label>
 
-  <button id="saveBtn" class="ow-button primary" type="button" disabled>保存并应用</button>
-  <button id="refreshBtn" class="ow-button" type="button" disabled>刷新空间状态</button>
-  <p>设为 0 时完全取消低空间扣减与警告（底层仍保留约 56 MiB root 预留块与 1 MiB 满盘保护）；停用插件时自动恢复原系统设置。</p>
+  <button id="saveBtn" class="ow-button primary" type="button" disabled>应用</button>
+  <button id="refreshBtn" class="ow-button" type="button" disabled>刷新</button>
+  <p>设 0 取消扣减与警告（保留底层满盘保护）；停用恢复默认</p>
 </main>
 </body>
 </html>

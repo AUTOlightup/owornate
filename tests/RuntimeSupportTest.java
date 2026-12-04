@@ -38,7 +38,7 @@ public final class RuntimeSupportTest {
         RootShell.output = reply("service_pid=7\nlauncher_pid=42\nruntime_live=yes\n");
         RuntimeSupport.ensure(manual, false);
         require(!prefs(manual).contains("bootId"), "manual recovery is not boot recovery proof");
-        require("功能已就绪".equals(RuntimeSupport.lastResult(manual)), "manual readiness result is visible");
+        require("服务正常".equals(RuntimeSupport.lastResult(manual)), "manual readiness result is visible");
         passed++;
 
         Context disconnected = new Context();

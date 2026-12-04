@@ -12,7 +12,7 @@
   },
   "id": "dev.owornate.storage-threshold",
   "name": "存储警告阈值",
-  "description": "自定义或屏蔽低存储警告阈值与安装空间扣减，防止 SystemUI 将阈值重置回 200–500 MiB；支持独立开关低存储弹窗，停用时恢复系统默认策略。",
+  "description": "自定义或屏蔽低存储阈值与弹窗，防系统重置",
   "versionName": "1.0.0",
   "versionCode": 1,
   "restoreOnBoot": true,

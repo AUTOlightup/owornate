@@ -12,12 +12,11 @@ public final class CaptureScreenshotActivity extends WatchActivity {
         super.onCreate(saved);
         rebuild("screenshot", () -> {
             ui.header("截屏", false, this::onBackPressed, null);
-            ui.note("OWOrnate · 截屏与录屏模块");
-            ui.value("图片格式", "原屏 PNG");
-            ui.value("保存位置", "Pictures/Screenshots");
-            ui.note("短按控制中心截屏按钮，面板收起后截图；长按进入本页。");
+            ui.value("格式", "PNG");
+            ui.value("目录", "Pictures/Screenshots");
+            ui.note("控制中心短按截屏，长按进本页");
             ui.button("返回后截屏", true, this::closeAndCapture);
-            ui.row("模块管理", "安装、启用与停用", "layers",
+            ui.row("模块管理", "", "layers",
                     () -> startActivity(new Intent(this, CaptureSetupActivity.class)));
         });
     }

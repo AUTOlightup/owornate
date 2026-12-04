@@ -114,8 +114,8 @@ final class LauncherPlugins {
             return actions;
         }
         String limitation() {
-            if (owner.equals("shared")) return "当前使用共享组件；此插件包尚未部署，不会替换共享 Hook 或创建第二套运行时。";
-            if (kind.equals("setup")) return "请先完成管理器基础部署，再安装此插件。";
+            if (owner.equals("shared")) return "共享环境，未部署";
+            if (kind.equals("setup")) return "请先电脑初始化";
             return "";
         }
     }
@@ -168,13 +168,13 @@ final class LauncherPlugins {
             throw new IOException("未收到有效的插件运行环境状态");
         }
         if (!owner.equals("own")) return new Snapshot(owner, owner,
-                owner.equals("shared") ? "共享环境 · 第三方载荷未部署" : owner.equals("setup")
-                        ? "请先完成管理器基础部署" : "运行环境来源不明，请先检查", false, null);
+                owner.equals("shared") ? "共享环境 · 未部署" : owner.equals("setup")
+                        ? "需先电脑初始化" : "运行环境异常", false, null);
         String status = control(adb, "status", id);
         switch (status) {
-            case "available": return new Snapshot(status, owner, "未安装 · 可在手表安装", false, null);
-            case "disabled": return new Snapshot(status, owner, "已安装 · 已停用", true, false);
-            case "ready": return new Snapshot(status, owner, "已安装 · 已启用", true, true);
+            case "available": return new Snapshot(status, owner, "未安装", false, null);
+            case "disabled": return new Snapshot(status, owner, "已停用", true, false);
+            case "ready": return new Snapshot(status, owner, "已启用", true, true);
             case "installed": {
                 String detail = "";
                 String raw = adb.shell("cat /data/user_de/0/com.heytap.wearable.launcher/files/watchworkshop-runtime.json 2>/dev/null || true", 10000).trim();
@@ -182,10 +182,10 @@ final class LauncherPlugins {
                     try { detail = new JSONObject(raw).optString("error", ""); }
                     catch (org.json.JSONException invalid) { detail = "运行记录无法解析"; }
                 }
-                return new Snapshot(status, owner, "组件已保存 · 启动未确认"
-                        + (detail.isEmpty() ? "" : "；运行记录：" + detail), true, true);
+                return new Snapshot(status, owner, "组件启动未就绪"
+                        + (detail.isEmpty() ? "" : "：" + detail), true, true);
             }
-            case "update": return new Snapshot(status, owner, "组件需要更新", true, null);
+            case "update": return new Snapshot(status, owner, "可更新", true, null);
             default: throw new IOException("未收到有效的插件运行状态：" + status);
         }
     }

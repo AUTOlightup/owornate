@@ -663,19 +663,16 @@ public final class TimetableSettingsActivity extends WatchActivity {
         if (!readFailure.isEmpty()) {
             ui.note("已保存的课表暂时读不出来（" + readFailure + "）。重新导入会替换它。", "warning");
         }
-        ui.text("导入拾光课表导出的 JSON，所有课表卡片共用这一份。可以选手表上的文件，也可以粘贴全文；单个文件不超过 1 MB，不联网。");
+        ui.text("支持拾光课表 JSON（≤ 1 MB）");
         if (reading) ui.note("正在读取并解析课表…");
-        ui.button(reading ? "正在读取…" : "选择课表文件", true, !reading, this::pickFile);
+        ui.button(reading ? "读取中…" : "选择文件", true, !reading, this::pickFile);
         if (pickerMissing) {
             ui.note("这台设备没有可用的文件选择器，请用下面的“粘贴 JSON”导入。", "warning");
         }
         ui.title("粘贴 JSON");
-        ui.note("没有文件选择器，或文件读不出来时，可以把课表 JSON 全文粘贴到这里。");
         if (pasteLost) ui.note("页面重建后粘贴框的内容没有保留，请重新粘贴。", "warning");
         pasteField = multilineField(pasteDraft);
-        ui.button("解析粘贴内容", false, !reading, this::parsePasted);
-        ui.title("保存方式");
-        ui.note("导入先预览，点“保存课表”才写入；取消、返回和右滑都不会改动已保存的课表。");
+        ui.button("解析", false, !reading, this::parsePasted);
     }
 
     /** 导入预览页：来源、课程条目、学期日期都在这里核对，保存后才覆盖已保存的课表。 */
@@ -692,10 +689,9 @@ public final class TimetableSettingsActivity extends WatchActivity {
         ui.value("时间段", pending.slots.size() + " 个");
         ui.title("开学日期");
         if (pending.semesterStart == null) {
-            ui.note("这个文件没有开学日期。请调到第 1 周里任意一天，保存时按它推算周次。",
-                    "warning");
+            ui.note("缺开学日期，请选第 1 周任意一天", "warning");
         } else {
-            ui.note("文件里的第 1 周日期是 " + pending.semesterStart + "；不对的话可以在下面调整。");
+            ui.note("第 1 周：" + pending.semesterStart + "（可调）");
         }
         final LocalDate base = dateOrToday(dateDraft);
         Wheels.date(this, ui, base, date -> dateDraft = date.toString());
@@ -710,7 +706,6 @@ public final class TimetableSettingsActivity extends WatchActivity {
         if (pending.courses.size() > listed) {
             ui.note("还有 " + (pending.courses.size() - listed) + " 条没有列出，保存后会全部写入。");
         }
-        ui.note("确认无误后点“保存课表”，这一步才会写入并替换已保存的课表。");
         ui.button(reading ? "正在保存…" : "保存课表", true, !reading, this::save);
     }
 
@@ -734,7 +729,7 @@ public final class TimetableSettingsActivity extends WatchActivity {
 
     /** 多行粘贴框：没有文件选择器时的主要入口，字体取次一级，长文本也能上下滚动查看。 */
     private EditText multilineField(String value) {
-        EditText input = ui.input("把课表 JSON 全文粘贴到这里", value, WorkshopUi.SECONDARY_SP);
+        EditText input = ui.input("粘贴 JSON 全文", value, WorkshopUi.SECONDARY_SP);
         input.setInputType(InputType.TYPE_CLASS_TEXT
                 | InputType.TYPE_TEXT_FLAG_MULTI_LINE
                 | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);

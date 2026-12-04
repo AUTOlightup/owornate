@@ -44,12 +44,12 @@ final class CaptureModuleState {
     }
 
     String message() {
-        if ("ready".equals(kind)) return "已安装 · 已启用";
-        if ("disabled".equals(kind)) return "已安装 · 已停用";
-        if ("installed".equals(kind)) return "已安装 · 加载未确认";
-        if ("update".equals(kind)) return "已安装 · 可更新";
-        if ("setup".equals(kind)) return "首次使用需要部署管理器";
-        if ("conflict".equals(kind)) return "已有运行组件不兼容";
-        return "未安装 · 可在手表安装";
+        if ("ready".equals(kind)) return "已启用";
+        if ("disabled".equals(kind)) return "已停用";
+        if ("installed".equals(kind)) return "已安装 · 未就绪";
+        if ("update".equals(kind)) return "可更新";
+        if ("setup".equals(kind)) return "需电脑初始化";
+        if ("conflict".equals(kind)) return "组件冲突";
+        return "未安装";
     }
 }

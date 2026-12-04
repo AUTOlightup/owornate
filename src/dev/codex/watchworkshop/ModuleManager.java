@@ -222,7 +222,7 @@ final class ModuleManager {
         switch (status) {
             case "available":
                 if (!owner.equals("own")) return environmentState(owner);
-                return new ModuleState("available", owner, false, "未安装 · 可直接在手表安装", true,
+                return new ModuleState("available", owner, false, "未安装", true,
                         null);
             case "installed":
             case "ready":
@@ -231,13 +231,13 @@ final class ModuleManager {
             case "shared":
                 return readRunning(context, adb, "shared", owner);
             case "disabled":
-                return new ModuleState("disabled", owner, false, "已安装 · 已停用", true, null);
+                return new ModuleState("disabled", owner, false, "已停用", true, null);
             case "update":
-                return new ModuleState("update", owner, false, "已安装 · 需要更新", false, null);
+                return new ModuleState("update", owner, false, "可更新", false, null);
             case "setup":
-                return new ModuleState("setup", owner, false, "首次使用需要部署管理器", true, null);
+                return new ModuleState("setup", owner, false, "需电脑初始化", true, null);
             case "conflict":
-                return new ModuleState("conflict", owner, false, "已有组件版本不兼容", true, null);
+                return new ModuleState("conflict", owner, false, "组件冲突", true, null);
             default:
                 throw new IOException("未收到有效的莫奈状态，请重新读取");
         }
@@ -245,27 +245,27 @@ final class ModuleManager {
 
     private static ModuleState environmentState(String owner) {
         if (owner.equals("setup")) {
-            return new ModuleState("setup", owner, false, "首次使用需要部署管理器", true, null);
+            return new ModuleState("setup", owner, false, "需电脑初始化", true, null);
         }
         if (owner.equals("conflict")) {
-            return new ModuleState("conflict", owner, false, "已有组件版本不兼容", true, null);
+            return new ModuleState("conflict", owner, false, "组件冲突", true, null);
         }
-        return new ModuleState("conflict", owner, false, "共享运行组件未包含可管理的莫奈功能", true,
+        return new ModuleState("conflict", owner, false, "组件冲突", true,
                 null);
     }
 
     /** 已安装时再读一次实际配色；读不到明确标记运行状态未确认。 */
     private static ModuleState readRunning(Context context, AdbClient adb, String kind, String owner) {
-        String installed = "shared".equals(kind) ? "共享组件" : "已安装";
+        String prefix = "shared".equals(kind) ? "共享 · " : "";
         try {
             JSONObject state = ThemeRuntime.exchange(adb, "read", null).getJSONObject("state");
             ThemeConfig theme = ThemeRuntime.config(state);
             boolean active = RuntimeStateStore.monetActive(context, kind, theme);
-            return new ModuleState(kind, owner, active, installed + (active ? " · 已启用" : " · 已停用"),
+            return new ModuleState(kind, owner, active, prefix + (active ? "已启用" : "已停用"),
                     true, theme);
         } catch (Exception e) {
             return new ModuleState(kind, owner, false,
-                    installed + " · 配色状态读取失败，请重试", false, null);
+                    "配色读取失败", false, null);
         }
     }
 
@@ -279,7 +279,7 @@ final class ModuleManager {
         } catch (Exception ignored) {
             // 原启动错误优先；状态读取会显示实际结果。
         }
-        throw new IOException("组件已安装，启动未确认。请点启用重试", last);
+        throw new IOException("组件启动未就绪，请重试", last);
     }
 
     private static Exception awaitHelper(AdbClient adb) throws InterruptedException {

@@ -153,14 +153,14 @@ public final class MainActivity extends WatchActivity {
         rebuild(showWelcome ? "welcome" : "home", () -> {
             if (showWelcome) {
                 ui.header("OWOrnate", true, null, null);
-                ui.hero("spark", "让优化，留在腕上", "分类安装 · 随时管理", "");
-                ui.button("开始检查", true, () -> {
+                ui.hero("spark", "OWOrnate", "手表插件管理", "");
+                ui.button("检查环境", true, () -> {
                     prefs.edit().putBoolean("welcomed", true).apply();
                     showWelcome = false;
                     render();
                     startActivity(SettingsActivity.intent(this, SettingsActivity.SECTION_CHECK));
                 });
-                ui.button("先逛逛", false, () -> {
+                ui.button("进入", false, () -> {
                     prefs.edit().putBoolean("welcomed", true).apply();
                     showWelcome = false;
                     render();
@@ -197,10 +197,10 @@ public final class MainActivity extends WatchActivity {
             ui.row(plugin.name, "", "layers", () -> startActivity(PluginActivity.settingsIntent(this, plugin)));
         }
         if (!pluginsError.isEmpty()) {
-            ui.note("本地插件列表读取失败：" + pluginsError, "warning");
-            ui.button("重新读取插件列表", false, !pluginsLoading, this::loadPlugins);
+            ui.note("插件加载失败：" + pluginsError, "warning");
+            ui.button("重试", false, !pluginsLoading, this::loadPlugins);
         }
-        if (anyReadFailed()) ui.button("重新读取状态", false, !anyRefreshing(), () -> refresh(true));
+        if (anyReadFailed()) ui.button("刷新", false, !anyRefreshing(), () -> refresh(true));
         ui.highlightedRow("插件商店", "compass", () -> startActivity(StoreActivity.intent(this)));
     }
 
@@ -219,8 +219,8 @@ public final class MainActivity extends WatchActivity {
         }
         @Override public String homeWarning() {
             if (!known()) return "";
-            if ("conflict".equals(obs.value.kind)) return "莫奈组件不兼容，请检查环境";
-            if ("setup".equals(obs.value.kind)) return "莫奈管理通道需要检查";
+            if ("conflict".equals(obs.value.kind)) return "莫奈冲突，检查环境";
+            if ("setup".equals(obs.value.kind)) return "需电脑初始化";
             return "";
         }
         @Override public void refresh(boolean force) {

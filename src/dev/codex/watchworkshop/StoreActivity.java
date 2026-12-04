@@ -130,7 +130,7 @@ public final class StoreActivity extends WatchActivity {
         if (downloading || release == null) return;
         downloading = true;
         detailError = "";
-        statusText = "正在下载并校验 SHA-256…";
+        statusText = "下载校验中…";
         render();
         Context app = getApplicationContext();
         inBackground(DeviceQueues.NETWORK,
@@ -205,21 +205,21 @@ public final class StoreActivity extends WatchActivity {
 
     private void renderList() {
         ui.header("插件商店", false, this::onBackPressed, null);
-        ui.highlightedRow("从本地导入插件", "Download 目录或文件选择器", "layers",
+        ui.highlightedRow("本地导入", "Download 或文件", "layers",
                 () -> startActivity(PluginImportActivity.intent(this)));
 
-        ui.title("在线插件 · " + SettingsActivity.storeSourceLabel(sourceUrl));
+        ui.title("在线 · " + SettingsActivity.storeSourceLabel(sourceUrl));
         if (loadingCatalog) {
-            ui.note("正在拉取插件目录…");
+            ui.note("加载中…");
         } else if (!catalogError.isEmpty()) {
-            ui.note("目录加载失败：" + catalogError, "warning");
+            ui.note("加载失败：" + catalogError, "warning");
             ui.button("重试", true, true, this::loadCatalog);
-            ui.button("配置插件源", false, true,
+            ui.button("商店源", false, true,
                     () -> startActivity(SettingsActivity.intent(this, SettingsActivity.SECTION_STORE_SOURCE)));
         } else {
             List<UpdateClient.Release> items = sortedCatalog();
             if (items.isEmpty()) {
-                ui.note("当前插件源没有可用的在线插件。");
+                ui.note("无可用插件");
             } else {
                 for (UpdateClient.Release item : items) {
                     ui.row(item.displayName(), rowSubtitle(item), "compass", () -> {
@@ -230,8 +230,8 @@ public final class StoreActivity extends WatchActivity {
                     });
                 }
             }
-            ui.button("刷新目录", false, true, this::loadCatalog);
-            ui.button("配置插件源", false, true,
+            ui.button("刷新", false, true, this::loadCatalog);
+            ui.button("商店源", false, true,
                     () -> startActivity(SettingsActivity.intent(this, SettingsActivity.SECTION_STORE_SOURCE)));
         }
     }
@@ -245,23 +245,22 @@ public final class StoreActivity extends WatchActivity {
         if (local == null) {
             ui.value("版本", release.versionName + " (" + release.versionCode + ")");
         } else {
-            ui.value("当前版本", local.versionName + " (" + local.versionCode + ")");
-            ui.value("商店版本", release.versionName + " (" + release.versionCode + ")");
+            ui.value("当前", local.versionName + " (" + local.versionCode + ")");
+            ui.value("最新", release.versionName + " (" + release.versionCode + ")");
         }
         if (!release.notes.isEmpty()) ui.note(release.notes);
-        ui.value("插件标识", release.id);
-        ui.value("下载源", hostOf(release.url));
-        ui.note("下载后将校验 SHA-256，并在下一步要求手动确认信任，不会静默安装。");
+        ui.value("ID", release.id);
+        ui.value("来源", hostOf(release.url));
 
         if (!statusText.isEmpty()) ui.note(statusText);
         if (!detailError.isEmpty()) ui.note(detailError, "warning");
 
         if (isLatest) {
-            ui.note("已是最新版本", "success");
-            ui.button("打开插件", true, !downloading,
+            ui.note("已是最新", "success");
+            ui.button("打开", true, !downloading,
                     () -> startActivity(PluginActivity.settingsIntent(this, local)));
         } else {
-            ui.button(isUpdate ? "下载更新" : "下载并导入", true, !downloading,
+            ui.button(isUpdate ? "更新" : "下载", true, !downloading,
                     () -> downloadAndStage(release));
         }
     }

@@ -7,8 +7,8 @@ import java.util.Set;
 /** 内置功能与外部插件共用的管理契约；设备操作与业务设置由各实现负责。 */
 interface ModuleManagement {
     enum Action {
-        INSTALL("安装模块"), UPDATE("更新组件"), REPAIR("修复运行组件"),
-        RECONNECT("重新接入"), UNINSTALL("卸载模块"), REFRESH("重新读取状态"),
+        INSTALL("安装"), UPDATE("更新组件"), REPAIR("修复组件"),
+        RECONNECT("重新接入"), UNINSTALL("卸载"), REFRESH("刷新状态"),
         ENABLE("启用"), DISABLE("停用");
 
         final String label;

@@ -91,6 +91,7 @@ final class UpdateClient {
             if ("dev.owornate.capture".equals(id)) return "截屏与录屏";
             if ("dev.owornate.hide".equals(id)) return "一键隐藏";
             if ("dev.owornate.alipay-global".equals(id)) return "支付宝全局碰一下";
+            if ("dev.owornate.storage-threshold".equals(id)) return "存储警告阈值";
             return id;
         }
     }

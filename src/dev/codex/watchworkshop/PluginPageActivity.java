@@ -181,13 +181,13 @@ public final class PluginPageActivity extends WatchActivity implements ModuleMan
         Action action = state.toggleAction();
         headerUi.pageHeader(moduleTitle(), this::onBackPressed, this::openManagement,
                 state.enabled, state.can(action), () -> request(action));
-        String problem = !operationError.isEmpty() ? "操作未完成：" + operationError
-                : !readError.isEmpty() ? "读取状态失败：" + readError : "";
+        String problem = !operationError.isEmpty() ? "操作失败：" + operationError
+                : !readError.isEmpty() ? "读取失败：" + readError : "";
         if (!problem.isEmpty()) headerUi.note(problem, "warning");
         String currentPageError = pageTracker.pageError();
         if (!currentPageError.isEmpty() && web != null) {
-            headerUi.note("页面错误：" + currentPageError, "warning");
-            headerUi.button("重新加载页面", false, this::recreate);
+            headerUi.note("页面异常：" + currentPageError, "warning");
+            headerUi.button("重载", false, this::recreate);
         }
     }
 
@@ -200,7 +200,7 @@ public final class PluginPageActivity extends WatchActivity implements ModuleMan
     @Override public State managementState() {
         EnumSet<Action> actions = EnumSet.of(Action.REFRESH);
         if (manifest != null) actions.addAll(EnumSet.of(Action.ENABLE, Action.DISABLE));
-        String status = !confirmed ? "状态待确认" : Boolean.TRUE.equals(enabled) ? "已启用" : "已停用";
+        String status = !confirmed ? "未同步" : Boolean.TRUE.equals(enabled) ? "已启用" : "已停用";
         return new State(manifest != null, enabled, confirmed, busy, status, readError,
                 operationError, "", "", actions);
     }
@@ -229,7 +229,7 @@ public final class PluginPageActivity extends WatchActivity implements ModuleMan
                 if (action.equals("status")) readError = message(problem);
                 else operationError = message(problem);
             } else if (!action.equals("status")) {
-                Toast.makeText(this, state ? "插件已启用" : "插件已停用", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, state ? "已启用" : "已停用", Toast.LENGTH_SHORT).show();
             }
             renderHeader();
             publishStatus();
@@ -312,10 +312,10 @@ public final class PluginPageActivity extends WatchActivity implements ModuleMan
         destroyWebView();
         fallback.setVisibility(View.VISIBLE);
         rebuild("page-failure", () -> {
-            ui.note("页面无法显示：" + pageError, "warning");
+            ui.note("加载失败：" + pageError, "warning");
             if (manifest != null) {
-                ui.button("重新加载", true, () -> recreate());
-                ui.button("管理与更新", false, this::openManagement);
+                ui.button("重试", true, () -> recreate());
+                ui.button("管理", false, this::openManagement);
             }
             ui.button("返回", false, this::finish);
         });
@@ -380,7 +380,7 @@ public final class PluginPageActivity extends WatchActivity implements ModuleMan
                 ViewGroup parent = (ViewGroup) view.getParent();
                 if (parent != null) parent.removeView(view);
                 view.destroy();
-                onUi(() -> showFailure("页面进程已退出"));
+                onUi(() -> showFailure("页面进程退出"));
             }
             return true;
         }

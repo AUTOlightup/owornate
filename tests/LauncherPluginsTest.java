@@ -178,7 +178,7 @@ final class LauncherPluginsTest {
             expect(IOException.class,()->LauncherPlugins.execute(context,EXTENSION,Action.INSTALL),"failed init is not install success");
             check(repo.load(EXTENSION)!=null,"failed init retains import for recovery");
             LauncherPlugins.Snapshot failed=LauncherPlugins.read(context,EXTENSION);
-            check(failed.text.contains("启动未确认") && failed.text.contains(EXTENSION),"runtime error is visible with plugin id");
+            check(failed.text.contains("组件启动未就绪") && failed.text.contains(EXTENSION),"runtime error is visible with plugin id");
             LauncherPlugins.execute(context,EXTENSION,Action.DISABLE);
             device.failUninstall=true;
             expect(IOException.class,()->LauncherPlugins.execute(context,EXTENSION,Action.UNINSTALL),"failed cleanup is not uninstall success");
