@@ -71,7 +71,9 @@ Invoke-Suite 'node-syntax' {
     }
 }
 
+$bashJsTests = @('hide_control_test.js', 'runtime_systemui_shared_test.js', 'runtime_v5_test.js', 'storage_threshold_test.js')
 Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*_test.js' | Sort-Object Name | ForEach-Object {
+    if (($Fast -or $RemoteLinux) -and ($bashJsTests -contains $_.Name)) { return }
     $file = $_.FullName
     Invoke-Suite $_.Name {
         & node $file
@@ -93,7 +95,7 @@ if (-not $Fast) {
     }
 
     if ($RemoteLinux) {
-        Write-Host "=== [remote-python ($RemoteLinux, 13-way parallel)] ==="
+        Write-Host "=== [remote-shell ($RemoteLinux, 19-way parallel)] ==="
         $tarExe = (Get-Command 'tar.exe' -ErrorAction Stop).Source
         $scpExe = (Get-Command 'scp.exe' -ErrorAction Stop).Source
         $sshExe = (Get-Command 'ssh.exe' -ErrorAction Stop).Source
@@ -112,6 +114,7 @@ if (-not $Fast) {
 
             $remoteBashLines = @(
                 'set -euo pipefail'
+                'command -v node >/dev/null 2>&1 || { echo ''Missing node on remote Linux''; exit 127; }'
                 "DIR='$remoteDir'"
                 "ARCHIVE='$remoteArchive'"
                 'cleanup() { rm -rf "$DIR" "$ARCHIVE"; }'
@@ -143,6 +146,12 @@ if (-not $Fast) {
                 'for sec in orders guards lifecycle thirdparty v3migration idconflict wrappers; do'
                 '  start_job "runtime_lifecycle_test.py:$sec" python3 "$DIR/tests/runtime_lifecycle_test.py" --bash /bin/bash --section "$sec"'
                 'done'
+                'start_job "hide_control_test.js" node "$DIR/tests/hide_control_test.js" /bin/bash'
+                'start_job "runtime_systemui_shared_test.js" node "$DIR/tests/runtime_systemui_shared_test.js" /bin/bash'
+                'start_job "storage_threshold_test.js" env BASH=/bin/bash node "$DIR/tests/storage_threshold_test.js"'
+                'start_job "runtime_v5_test.js:fresh" env OW_RUNTIME_SECTION=fresh node "$DIR/tests/runtime_v5_test.js" /bin/bash'
+                'start_job "runtime_v5_test.js:v4" env OW_RUNTIME_SECTION=v4 node "$DIR/tests/runtime_v5_test.js" /bin/bash'
+                'start_job "runtime_v5_test.js:previous" env OW_RUNTIME_SECTION=previous node "$DIR/tests/runtime_v5_test.js" /bin/bash'
                 'failed=0'
                 'failed_indices=()'
                 'for i in "${!JOBS[@]}"; do'
@@ -194,15 +203,15 @@ if (-not $Fast) {
             }
             $remoteSw.Stop()
             if ($sshExit -ne 0) {
-                throw "Remote Linux Python suite failed (exit code $sshExit)"
+                throw "Remote Linux shell suite failed (exit code $sshExit)"
             }
-            if ($remoteJobResults.Count -ne 13) {
-                throw "Expected 13 remote job results, got $($remoteJobResults.Count)"
+            if ($remoteJobResults.Count -ne 19) {
+                throw "Expected 19 remote job results, got $($remoteJobResults.Count)"
             }
             foreach ($jr in $remoteJobResults) {
                 $results.Add([PSCustomObject]@{ Suite = ("remote/" + $jr.Job); Seconds = $jr.Seconds })
             }
-            Write-Host ("Remote 13-way wall time: {0}s" -f [math]::Round($remoteSw.Elapsed.TotalSeconds, 2))
+            Write-Host ("Remote 19-way wall time: {0}s" -f [math]::Round($remoteSw.Elapsed.TotalSeconds, 2))
         } finally {
             if (Test-Path -LiteralPath $remoteTar) {
                 Remove-Item -LiteralPath $remoteTar -Force -ErrorAction SilentlyContinue

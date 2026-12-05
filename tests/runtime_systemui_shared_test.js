@@ -49,7 +49,7 @@ function harness(name) {
   w('source/monet/plugins/' + ID + '/systemui.js', '// systemui payload\nplugin.id;\n');
   w('lpid', '5000\n'); proc(5000, 'com.heytap.wearable.launcher');
   w('uipid', '6000\n'); proc(6000, 'com.heytap.wearable.systemui');
-  const stub = (name, body) => w('bin/' + name, '#!/bin/sh\n' + body);
+  const stub = (name, body) => { w('bin/' + name, '#!/bin/sh\n' + body); fs.chmodSync(path.join(root, 'bin', name), 0o755); };
   stub('getprop', 'case "$1" in ro.product.model) echo OW20W1;; ro.build.display.id) echo OW20W1_11_A.92;; esac\n');
   stub('id', 'echo 0\n');
   stub('pidof', 'case "$1" in com.heytap.wearable.launcher) cat "$SIM_ROOT/lpid";; com.android.settings) cat "$SIM_ROOT/spid" 2>/dev/null;; com.heytap.wearable.systemui) cat "$SIM_ROOT/uipid";; esac\n');

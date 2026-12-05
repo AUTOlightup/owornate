@@ -37,7 +37,7 @@ fs.mkdirSync(path.join(root, 'data'));
 fs.mkdirSync(path.join(root, 'kv'));
 fs.mkdirSync(path.join(root, 'pid'));
 fs.writeFileSync(path.join(root, 'bin', 'pidof'),
-  '#!/bin/sh\n[ -r "' + R + '/pid/$1" ] && cat "' + R + '/pid/$1"\n');
+  '#!/bin/sh\n[ -r "' + R + '/pid/$1" ] && cat "' + R + '/pid/$1"\n', { mode: 0o755 });
 fs.writeFileSync(path.join(root, 'bin', 'settings'), `#!/bin/sh
 kv="${R}/kv"
 [ "$2" = system ] || exit 2
@@ -60,7 +60,7 @@ case "$1" in
       "$( [ "$code" = ok ] || echo 'config: rejected' )" >"${paths.OUT}/live.json"
     printf '%s %s %s %s\\n' "$seq" "$state" "\${rev:--}" "$code" >"${paths.OUT}/ack" ;;
 esac
-`);
+`, { mode: 0o755 });
 
 function run(action, configText) {
   const configPath = path.join(root, 'data', 'config.json');

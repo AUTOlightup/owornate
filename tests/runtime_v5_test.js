@@ -82,7 +82,7 @@ function harness(name) {
   w('source/systemui-core.js', UCORE); w('source/systemui-commit.js', UCOMMIT);
   for (const id of Object.keys(PAYLOAD)) w('source/plugins/' + id + '/hook.js', PAYLOAD[id]);
   w('source/plugins/' + HIDE + '/settings.js', SETTINGS_PAYLOAD);
-  const stub = (cmd, body) => { w('bin/' + cmd, '#!/bin/sh\n' + body); };
+  const stub = (cmd, body) => { w('bin/' + cmd, '#!/bin/sh\n' + body); fs.chmodSync(path.join(root, 'bin', cmd), 0o755); };
   stub('getprop', 'case "$1" in ro.product.model) echo OW20W1;; ro.build.display.id) echo OW20W1_11_A.92;; ro.build.version.sdk) echo 27;; ro.product.cpu.abi) echo armeabi-v7a;; esac\n');
   stub('id', 'echo 0\n');
   stub('pidof', 'case "$1" in com.heytap.wearable.launcher) cat "$SIM_ROOT/pid";; com.android.settings) cat "$SIM_ROOT/spid" 2>/dev/null;; com.heytap.wearable.systemui) cat "$SIM_ROOT/uipid" 2>/dev/null;; esac; exit 0\n');
