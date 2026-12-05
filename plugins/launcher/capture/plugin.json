@@ -13,8 +13,8 @@
   "id": "dev.owornate.capture",
   "name": "截屏与录屏",
   "description": "控制中心原生截屏与录屏",
-  "versionName": "1.1.0",
-  "versionCode": 2,
+  "versionName": "1.1.1",
+  "versionCode": 3,
   "settings": [],
   "nativeSettings": [
     {

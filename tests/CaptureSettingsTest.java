@@ -109,15 +109,15 @@ final class CaptureSettingsTest {
         }
 
         equal(CAPTURE, installed.id, "real capture id");
-        equal("1.1.0", installed.versionName, "real capture versionName");
-        equal(2, installed.versionCode, "real capture versionCode");
+        equal("1.1.1", installed.versionName, "real capture versionName");
+        equal(3, installed.versionCode, "real capture versionCode");
         check(installed.settings.isEmpty(), "capture shell settings stay empty");
         equal(1, installed.nativeSettings.size(), "capture declares one native setting");
         assertStandardDefinition(CaptureSettings.definition(context), "real declaration");
         equal(Collections.singletonMap("bitrate", "1200000"),
                 CaptureSettings.config(context, installed), "real declaration initial value");
         assertNoRepositoryConfig(repository, "real declaration");
-        finish("real capture 1.1.0 declarative settings accepted");
+        finish("real capture 1.1.1 declarative settings accepted");
     }
 
     private static void declarationChangesAndBridge() throws Exception {

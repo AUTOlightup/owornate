@@ -11,8 +11,8 @@
   "id": "dev.owornate.alipay-global",
   "name": "支付宝全局碰一下",
   "description": "碰一下直接唤起支付宝，支持息屏与自启（需 OPPO 渠道 3152）",
-  "versionName": "0.2.1",
-  "versionCode": 3,
+  "versionName": "0.2.2",
+  "versionCode": 4,
   "restoreOnBoot": true,
   "settings": [
     {

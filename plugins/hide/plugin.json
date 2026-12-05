@@ -13,8 +13,8 @@
   "id": "dev.owornate.hide",
   "name": "一键隐藏",
   "description": "一键隐藏应用、格子与网络图标，可选清通知",
-  "versionName": "1.1.0",
-  "versionCode": 11,
+  "versionName": "1.1.1",
+  "versionCode": 12,
   "statePublisher": "hide-v1",
   "settings": [],
   "page": {
