@@ -14,9 +14,7 @@ final class RuntimeProbe {
                     + "echo __HOOK__; if [ -f /data/local/tmp/watchhide/hook.js ]; then sha256sum /data/local/tmp/watchhide/hook.js; else sha256sum /data/local/tmp/watchworkshop-runtime/hook.js 2>/dev/null; fi; "
                     + "echo __THEME_HASH__; if [ -f /data/local/tmp/watchface-theme/theme.jar ]; then sha256sum /data/local/tmp/watchface-theme/theme.jar; else sha256sum /data/local/tmp/watchworkshop-runtime/theme.jar 2>/dev/null; fi; "
                     + "echo __THEME_STATUS__; cat /data/user_de/0/com.heytap.wearable.launcher/files/watchface-theme-status.json 2>/dev/null; "
-                    + "echo; echo __GUARD__; cat /data/local/tmp/wearqq-powerguard/status 2>/dev/null; "
-                    + "echo __BLUE__; test -f /data/local/tmp/wearqq-blue-ui/blue-point.jar && echo present; "
-                    + "echo __END__; true";
+                    + "echo; echo __END__; true";
     /** helper 状态文件里允许带进快照的字段；其余字段一律丢弃。 */
     private static final String[] THEME_FIELDS = {
         "ready", "mode", "seed", "active", "onActive", "off", "onOff", "helperVersion", "corners", "error"
@@ -42,9 +40,7 @@ final class RuntimeProbe {
         result.put("build", section(raw, "__BUILD__", "__HOOK__"));
         result.put("hookSha", firstWord(section(raw, "__HOOK__", "__THEME_HASH__")));
         result.put("themeSha", firstWord(section(raw, "__THEME_HASH__", "__THEME_STATUS__")));
-        result.put("theme", themeStatus(section(raw, "__THEME_STATUS__", "__GUARD__")));
-        result.put("guard", keyValues(section(raw, "__GUARD__", "__BLUE__")));
-        result.put("bluePresent", section(raw, "__BLUE__", "__END__").equals("present"));
+        result.put("theme", themeStatus(section(raw, "__THEME_STATUS__", "__END__")));
         return result;
     }
 
@@ -68,15 +64,5 @@ final class RuntimeProbe {
         } catch (Exception ignored) {
             return JSONObject.NULL;
         }
-    }
-
-    /** 每行一个 key=value。 */
-    private static JSONObject keyValues(String text) throws Exception {
-        JSONObject values = new JSONObject();
-        for (String line : text.split("[\\r\\n]+")) {
-            int eq = line.indexOf('=');
-            if (eq > 0) values.put(line.substring(0, eq), line.substring(eq + 1));
-        }
-        return values;
     }
 }

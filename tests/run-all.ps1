@@ -10,10 +10,15 @@ param(
     [Parameter(Mandatory = $true)][string]$JsonJar,
     [Parameter(Mandatory = $true)][string]$Python,
     [Parameter(Mandatory = $true)][string]$Bash,
-    [Parameter(Mandatory = $true)][string]$BuildRoot
+    [Parameter(Mandatory = $true)][string]$BuildRoot,
+    [switch]$Fast,
+    [string]$RemoteLinux = ''
 )
 
 $ErrorActionPreference = 'Stop'
+if ($RemoteLinux -and ($RemoteLinux -notmatch '^[A-Za-z0-9._@-]+$')) {
+    throw "Invalid -RemoteLinux host alias: $RemoteLinux"
+}
 $project = Split-Path -Parent $PSScriptRoot
 $JdkHome = (Resolve-Path -LiteralPath $JdkHome).Path
 $SdkRoot = (Resolve-Path -LiteralPath $SdkRoot).Path
@@ -31,6 +36,7 @@ $env:JAVA_HOME = $JdkHome
 $env:PATH = (Split-Path -Parent $Bash) + ';' + (Join-Path $JdkHome 'bin') + ';' + $env:PATH
 New-Item -ItemType Directory -Force -Path $BuildRoot | Out-Null
 
+$totalSw = [Diagnostics.Stopwatch]::StartNew()
 $results = New-Object System.Collections.Generic.List[object]
 
 function Invoke-Suite([string]$name, [scriptblock]$action) {
@@ -73,38 +79,160 @@ Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*_test.js' | Sort-Object Name 
     }
 }
 
-# 3) Pack example packages needed by Python controller suites, then run all *_test.py
-$examplePkgDir = Join-Path $BuildRoot 'example-packages'
-New-Item -ItemType Directory -Force -Path $examplePkgDir | Out-Null
-$alipayGlobalPkg = Join-Path $examplePkgDir 'alipay-global.owo'
-$alipayTapPkg = Join-Path $examplePkgDir 'alipay-tap.owo'
-Invoke-Suite 'pack-example-plugins' {
-    if (Test-Path -LiteralPath $alipayGlobalPkg) { Remove-Item -LiteralPath $alipayGlobalPkg -Force }
-    if (Test-Path -LiteralPath $alipayTapPkg) { Remove-Item -LiteralPath $alipayTapPkg -Force }
-    & (Join-Path $project 'plugins/alipay-global/build.ps1') -OutputFile $alipayGlobalPkg | Out-Null
-    & (Join-Path $project 'plugins/alipay-tap/build.ps1') -OutputFile $alipayTapPkg | Out-Null
-}
+# 3) Pack example packages needed by Python controller suites, then run Python/Bash suites
+if (-not $Fast) {
+    $examplePkgDir = Join-Path $BuildRoot 'example-packages'
+    New-Item -ItemType Directory -Force -Path $examplePkgDir | Out-Null
+    $alipayGlobalPkg = Join-Path $examplePkgDir 'alipay-global.owo'
+    $alipayTapPkg = Join-Path $examplePkgDir 'alipay-tap.owo'
+    Invoke-Suite 'pack-example-plugins' {
+        if (Test-Path -LiteralPath $alipayGlobalPkg) { Remove-Item -LiteralPath $alipayGlobalPkg -Force }
+        if (Test-Path -LiteralPath $alipayTapPkg) { Remove-Item -LiteralPath $alipayTapPkg -Force }
+        & (Join-Path $project 'plugins/alipay-global/build.ps1') -OutputFile $alipayGlobalPkg | Out-Null
+        & (Join-Path $project 'plugins/alipay-tap/build.ps1') -OutputFile $alipayTapPkg | Out-Null
+    }
 
-$pyCwd = Join-Path $BuildRoot 'py-cwd'
-New-Item -ItemType Directory -Force -Path $pyCwd | Out-Null
-Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*_test.py' | Sort-Object Name | ForEach-Object {
-    $file = $_.FullName
-    $name = $_.Name
-    $raw = [IO.File]::ReadAllText($file, [Text.Encoding]::UTF8)
-    $hasBash = ($raw -match '--bash')
-    $pkg = if ($name -eq 'alipay_global_controller_test.py') { $alipayGlobalPkg }
-           elseif ($name -eq 'alipay_tap_controller_test.py') { $alipayTapPkg }
-           else { '' }
-    Invoke-Suite $name {
-        Push-Location $pyCwd
+    if ($RemoteLinux) {
+        Write-Host "=== [remote-python ($RemoteLinux, 13-way parallel)] ==="
+        $tarExe = (Get-Command 'tar.exe' -ErrorAction Stop).Source
+        $scpExe = (Get-Command 'scp.exe' -ErrorAction Stop).Source
+        $sshExe = (Get-Command 'ssh.exe' -ErrorAction Stop).Source
+        $runId = [Guid]::NewGuid().ToString('N')
+        $remoteTar = Join-Path $BuildRoot 'remote-py-payload.tar.gz'
+        $remoteDir = "/tmp/owornate-py-test-$runId"
+        $remoteArchive = "$remoteDir.tar.gz"
+        $remoteSw = [Diagnostics.Stopwatch]::StartNew()
         try {
-            $pyArgs = @($file)
-            if ($pkg) { $pyArgs += @('--package', $pkg) }
-            if ($hasBash) { $pyArgs += @('--bash', $Bash) }
-            & $Python @pyArgs
-            if ($LASTEXITCODE -ne 0) { throw "Python test failed: $($file)" }
+            if (Test-Path -LiteralPath $remoteTar) { Remove-Item -LiteralPath $remoteTar -Force }
+            & $tarExe -czf $remoteTar --exclude '__pycache__' --exclude '*.pyc' --exclude '*.pyo' -C $project src tests standalone widget-host capture plugins assets/widget-host -C $BuildRoot example-packages
+            if ($LASTEXITCODE -ne 0) { throw "tar.exe failed with exit code $LASTEXITCODE" }
+
+            & $scpExe -o BatchMode=yes -q $remoteTar ("${RemoteLinux}:${remoteArchive}")
+            if ($LASTEXITCODE -ne 0) { throw "scp upload failed with exit code $LASTEXITCODE" }
+
+            $remoteBashLines = @(
+                'set -euo pipefail'
+                "DIR='$remoteDir'"
+                "ARCHIVE='$remoteArchive'"
+                'cleanup() { rm -rf "$DIR" "$ARCHIVE"; }'
+                'trap cleanup EXIT INT TERM'
+                'mkdir -p "$DIR/work" "$DIR/logs"'
+                'tar -xzf "$ARCHIVE" -C "$DIR"'
+                'rm -f "$ARCHIVE"'
+                'export PYTHONUTF8=1'
+                'JOBS=()'
+                'PIDS=()'
+                'T0S=()'
+                'start_job() {'
+                '  local job="$1"'
+                '  shift'
+                '  local idx="${#JOBS[@]}"'
+                '  JOBS+=("$job")'
+                '  T0S+=("$(date +%s%3N)")'
+                '  mkdir -p "$DIR/work/$idx"'
+                '  ( cd "$DIR/work/$idx" && exec "$@" ) > "$DIR/logs/$idx.log" 2>&1 &'
+                '  PIDS+=("$!")'
+                '}'
+                '# Skip module_lifecycle_test.py: compatibility wrapper around runtime_lifecycle_test.py'
+                'start_job "alipay_global_controller_test.py" python3 "$DIR/tests/alipay_global_controller_test.py" --package "$DIR/example-packages/alipay-global.owo" --bash /bin/bash'
+                'start_job "alipay_tap_controller_test.py" python3 "$DIR/tests/alipay_tap_controller_test.py" --package "$DIR/example-packages/alipay-tap.owo" --bash /bin/bash'
+                'start_job "native_capture_test.py" env NATIVE_CAPTURE_BASH=/bin/bash python3 "$DIR/tests/native_capture_test.py"'
+                'start_job "runtime_startup_shell_test.py" python3 "$DIR/tests/runtime_startup_shell_test.py" --bash /bin/bash'
+                'start_job "runtime_supervisor_shell_test.py" python3 "$DIR/tests/runtime_supervisor_shell_test.py" --bash /bin/bash'
+                'start_job "widget_host_test.py" python3 "$DIR/tests/widget_host_test.py" --bash /bin/bash'
+                'for sec in orders guards lifecycle thirdparty v3migration idconflict wrappers; do'
+                '  start_job "runtime_lifecycle_test.py:$sec" python3 "$DIR/tests/runtime_lifecycle_test.py" --bash /bin/bash --section "$sec"'
+                'done'
+                'failed=0'
+                'failed_indices=()'
+                'for i in "${!JOBS[@]}"; do'
+                '  job="${JOBS[$i]}"'
+                '  pid="${PIDS[$i]}"'
+                '  t0="${T0S[$i]}"'
+                '  rc=0'
+                '  wait "$pid" || rc=$?'
+                '  t1="$(date +%s%3N)"'
+                '  dur=$(awk -v a="$t0" -v b="$t1" ''BEGIN { printf "%.2f", (b - a) / 1000.0 }'')'
+                '  if [ "$rc" -eq 0 ]; then'
+                '    echo "PASS $job (${dur}s)"'
+                '  else'
+                '    echo "FAIL $job (${dur}s) exit=$rc"'
+                '    failed=1'
+                '    failed_indices+=("$i")'
+                '  fi'
+                'done'
+                'if [ "$failed" -ne 0 ]; then'
+                '  for i in "${failed_indices[@]}"; do'
+                '    echo "=== LOG: ${JOBS[$i]} ==="'
+                '    cat "$DIR/logs/$i.log" || true'
+                '  done'
+                '  exit 1'
+                'fi'
+            )
+            $remoteBash = ($remoteBashLines -join "`n") + "`n"
+            $remoteBashB64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($remoteBash))
+
+            $remoteJobResults = New-Object System.Collections.Generic.List[object]
+            $global:LASTEXITCODE = 0
+            $prevEap = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
+            try {
+                & $sshExe -o BatchMode=yes $RemoteLinux "echo $remoteBashB64 | base64 -d | bash" 2>&1 | ForEach-Object {
+                    $line = [string]$_
+                    Write-Host $line
+                    if ($line -match '^(PASS|FAIL)\s+(\S+)\s+\(([0-9.]+)s\)') {
+                        $remoteJobResults.Add([PSCustomObject]@{
+                            Status = $matches[1]
+                            Job = $matches[2]
+                            Seconds = [double]$matches[3]
+                        })
+                    }
+                }
+                $sshExit = $LASTEXITCODE
+            } finally {
+                $ErrorActionPreference = $prevEap
+            }
+            $remoteSw.Stop()
+            if ($sshExit -ne 0) {
+                throw "Remote Linux Python suite failed (exit code $sshExit)"
+            }
+            if ($remoteJobResults.Count -ne 13) {
+                throw "Expected 13 remote job results, got $($remoteJobResults.Count)"
+            }
+            foreach ($jr in $remoteJobResults) {
+                $results.Add([PSCustomObject]@{ Suite = ("remote/" + $jr.Job); Seconds = $jr.Seconds })
+            }
+            Write-Host ("Remote 13-way wall time: {0}s" -f [math]::Round($remoteSw.Elapsed.TotalSeconds, 2))
         } finally {
-            Pop-Location
+            if (Test-Path -LiteralPath $remoteTar) {
+                Remove-Item -LiteralPath $remoteTar -Force -ErrorAction SilentlyContinue
+            }
+        }
+    } else {
+        $pyCwd = Join-Path $BuildRoot 'py-cwd'
+        New-Item -ItemType Directory -Force -Path $pyCwd | Out-Null
+        Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*_test.py' | Sort-Object Name | ForEach-Object {
+            $file = $_.FullName
+            $name = $_.Name
+            # Skip module_lifecycle_test.py: 10-line compatibility wrapper that delegates via runpy to runtime_lifecycle_test.py
+            if ($name -eq 'module_lifecycle_test.py') { return }
+            $raw = [IO.File]::ReadAllText($file, [Text.Encoding]::UTF8)
+            $hasBash = ($raw -match '--bash')
+            $pkg = if ($name -eq 'alipay_global_controller_test.py') { $alipayGlobalPkg }
+                   elseif ($name -eq 'alipay_tap_controller_test.py') { $alipayTapPkg }
+                   else { '' }
+            Invoke-Suite $name {
+                Push-Location $pyCwd
+                try {
+                    $pyArgs = @($file)
+                    if ($pkg) { $pyArgs += @('--package', $pkg) }
+                    if ($hasBash) { $pyArgs += @('--bash', $Bash) }
+                    & $Python @pyArgs
+                    if ($LASTEXITCODE -ne 0) { throw "Python test failed: $($file)" }
+                } finally {
+                    Pop-Location
+                }
+            }
         }
     }
 }
@@ -167,7 +295,8 @@ Invoke-Suite 'shared-java/scripts/test.ps1' {
     & (Join-Path $project 'shared-java/scripts/test.ps1') -JdkHome $JdkHome -JsonJar $JsonJar -EvidenceRoot (Join-Path $BuildRoot 'shared-java')
 }
 
+$totalSw.Stop()
 Write-Host ''
 Write-Host '=== All Suites Summary ==='
 $results | Format-Table -AutoSize | Out-String | Write-Host
-Write-Host ("ALL SUITES PASSED: {0} suites" -f $results.Count)
+Write-Host ("ALL SUITES PASSED: {0} suites (total {1}s)" -f $results.Count, [math]::Round($totalSw.Elapsed.TotalSeconds, 2))

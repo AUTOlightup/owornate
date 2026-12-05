@@ -88,11 +88,13 @@ foreach ($hookRel in @(
     Assert-Check (-not $text.Contains("typeof previous === 'function'")) "$hookRel does not use broken Frida 16 chain()"
 }
 
-# 5) plugins/hide/ remains generic (no QQ/Tencent/PowerGuard references)
-$hideFiles = Get-ChildItem -LiteralPath (Join-Path $project 'plugins/hide') -Recurse -File
-foreach ($file in $hideFiles) {
-    $content = [IO.File]::ReadAllText($file.FullName, [Text.Encoding]::UTF8)
-    Assert-Check ($content -notmatch '(?i)tencent|wearqq|powerguard|bluepoint|blue-point|qq-hook') "generic hide isolation: $($file.FullName)"
+# 5) Public plugins and manager sources remain generic (no QQ/Tencent/PowerGuard references)
+foreach ($rel in @('plugins/hide', 'plugins/storage-threshold', 'src')) {
+    $scanFiles = Get-ChildItem -LiteralPath (Join-Path $project $rel) -Recurse -File
+    foreach ($file in $scanFiles) {
+        $content = [IO.File]::ReadAllText($file.FullName, [Text.Encoding]::UTF8)
+        Assert-Check ($content -notmatch '(?i)tencent|wearqq|powerguard|bluepoint|blue-point|qq-hook') "generic public isolation: $($file.FullName)"
+    }
 }
 
 # 6) Editable .sh and .js files under source/ (excluding dist/work/build, fixtures, and frozen v11-v14) must be UTF-8 no-BOM LF

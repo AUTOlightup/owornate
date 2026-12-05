@@ -3,8 +3,8 @@ param([Parameter(Mandatory=$true)][string]$OutputDirectory)
 $ErrorActionPreference='Stop'
 $target=[IO.Path]::GetFullPath($OutputDirectory)
 New-Item -ItemType Directory -Force -Path $target | Out-Null
-# Packages shipped with the manager, including the app-v1 hide plugin.
-foreach($relative in @('launcher/monet','launcher/widgets','launcher/capture','hide')) {
+# Packages shipped with the manager, including app-v1 plugins (hide, storage-threshold).
+foreach($relative in @('launcher/monet','launcher/widgets','launcher/capture','hide','storage-threshold')) {
     $source=Join-Path $PSScriptRoot $relative
     $feature=Split-Path -Leaf $source
     $manifest=Get-Content -LiteralPath (Join-Path $source 'plugin.json') -Raw -Encoding UTF8 | ConvertFrom-Json
