@@ -49,15 +49,18 @@ final class FaceSource {
     }catch(Exception ignored){}
     String path="",name="";
     if(config.isFile()) {
-      JSONObject json=new JSONObject(read(config));
-      JSONArray styles=json.getJSONArray("mStyles");
-      if(style<0||style>=styles.length())style=json.optInt("mCurrentStyleIndex",0);
-      if(style<0||style>=styles.length())throw new IllegalStateException("Invalid watchface style "+style);
-      JSONObject selected=styles.getJSONObject(style);
-      path=selected.optString("mEditBackgroundPath","");
-      if(path.isEmpty()||!new File(path).isFile())path=selected.optString("mPreviewResNamePath","");
-      name=selected.optString("mPreviewResName","");
-    } else {
+      try {
+        JSONObject json=new JSONObject(read(config));
+        JSONArray styles=json.getJSONArray("mStyles");
+        if(style<0||style>=styles.length())style=json.optInt("mCurrentStyleIndex",0);
+        if(style<0||style>=styles.length())throw new IllegalStateException("Invalid watchface style "+style);
+        JSONObject selected=styles.getJSONObject(style);
+        path=selected.optString("mEditBackgroundPath","");
+        if(path.isEmpty()||!new File(path).isFile())path=selected.optString("mPreviewResNamePath","");
+        name=selected.optString("mPreviewResName","");
+      }catch(Exception ignored){path="";name="";}
+    }
+    if((path.isEmpty()||!new File(path).isFile())&&name.isEmpty()) {
       try {
         Class<?> manager=launcher.getClassLoader().loadClass("com.heytap.wearable.support.watchface.edit.ConfigManager");
         Object instance=manager.getMethod("getInstance").invoke(null);
@@ -94,11 +97,15 @@ final class FaceSource {
     while(Math.max(options.outWidth,options.outHeight)/options.inSampleSize>256)options.inSampleSize*=2;
     Bitmap bitmap=!path.isEmpty()?BitmapFactory.decodeFile(path,options):BitmapFactory.decodeResource(plugin.getResources(),resource,options);
     if(bitmap==null&&resource!=0) {
-      Drawable drawable=plugin.getResources().getDrawable(resource,plugin.getTheme());
-      int w=Math.max(1,drawable.getIntrinsicWidth()),h=Math.max(1,drawable.getIntrinsicHeight());
-      double scale=128.0/Math.max(w,h);
-      bitmap=Bitmap.createBitmap(Math.max(1,(int)Math.round(w*scale)),Math.max(1,(int)Math.round(h*scale)),Bitmap.Config.ARGB_8888);
-      drawable.setBounds(0,0,bitmap.getWidth(),bitmap.getHeight());drawable.draw(new Canvas(bitmap));
+      Drawable raw=plugin.getResources().getDrawable(resource,plugin.getTheme());
+      if(raw!=null) {
+        Drawable.ConstantState state=raw.getConstantState();
+        Drawable drawable=state!=null?state.newDrawable(plugin.getResources(),plugin.getTheme()).mutate():raw.mutate();
+        int w=Math.max(1,drawable.getIntrinsicWidth()),h=Math.max(1,drawable.getIntrinsicHeight());
+        double scale=128.0/Math.max(w,h);
+        bitmap=Bitmap.createBitmap(Math.max(1,(int)Math.round(w*scale)),Math.max(1,(int)Math.round(h*scale)),Bitmap.Config.ARGB_8888);
+        drawable.setBounds(0,0,bitmap.getWidth(),bitmap.getHeight());drawable.draw(new Canvas(bitmap));
+      }
     }
     if(bitmap==null)throw new IllegalStateException("Preview decode failed");
     double scale=Math.min(1.0,128.0/Math.max(bitmap.getWidth(),bitmap.getHeight()));

@@ -21,13 +21,16 @@
   - CaptureEntryActivity 只允许持有 STATUS_BAR 的系统端（Launcher / system uid）与本包调用；
     它只接受截图/录屏短按与打开对应设置四个固定动作，不接收 shell。模块页、设置和服务均不导出。
   - CaptureService 只在用户截屏/录屏期间前台运行，无开机录制或常驻录制服务。
+  - CliProvider 仅允许持有 signature 级自定义权限且 Binder.getCallingUid() == 0 的本机
+    root ADB 调用（query/insert/delete/update 全部拒绝）；绝不暴露任意 shell 或任意
+    文件路径读写，.owo 投递严格限定在 cacheDir/cli-inbox 下的非符号链接 UUID 文件。
   - 不声明或替换任何 Bootstrap 组件，不与 watchhide bootstrap 共用组件名或权限。
   - 不在构建阶段安装或连接设备，APK 只落到 dist 目录。
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="dev.codex.watchworkshop"
-    android:versionCode="46"
-    android:versionName="1.0.1-rc37">
+    android:versionCode="47"
+    android:versionName="1.0.1-rc38">
 
     <uses-sdk
         android:minSdkVersion="26"
@@ -41,6 +44,11 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- 系统级权限，普通安装拿不到；纪念日模式下由管理器经 root 用 appops 授予。 -->
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
+
+    <!-- 仅本应用与本机 root ADB（uid=0）可调用 CLI 管理通道，普通第三方应用无法访问。 -->
+    <permission
+        android:name="dev.codex.watchworkshop.permission.CLI"
+        android:protectionLevel="signature" />
 
     <application
         android:name="dev.codex.watchworkshop.WorkshopApp"
@@ -105,6 +113,11 @@
         <provider android:name="dev.codex.watchworkshop.UpdateApkProvider"
             android:authorities="dev.codex.watchworkshop.updates" android:exported="false"
             android:grantUriPermissions="true" />
+        <provider
+            android:name="dev.codex.watchworkshop.CliProvider"
+            android:authorities="dev.codex.watchworkshop.cli"
+            android:exported="true"
+            android:permission="dev.codex.watchworkshop.permission.CLI" />
         <activity android:name="dev.codex.watchworkshop.CaptureSetupActivity"
             android:exported="false" android:theme="@style/AppTheme" />
         <activity android:name="dev.codex.watchworkshop.CaptureScreenshotActivity"

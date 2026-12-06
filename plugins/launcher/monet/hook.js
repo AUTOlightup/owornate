@@ -30,11 +30,36 @@
         throw new Error('Missing field ' + name);
       }
 
+      function deleteTree(file) {
+        if (!file || !file.exists()) return;
+        if (file.isDirectory()) {
+          const children = file.listFiles();
+          if (children) {
+            for (let i = 0; i < children.length; i++) deleteTree(children[i]);
+          }
+        }
+        file.delete();
+      }
+
       function ensure() {
         if (!runtime.enabled('monet')) throw new Error('Monet is disabled');
         if (theme) return theme;
-        const cache = File.$new(app.getCodeCacheDir(), 'watchworkshop-monet-v6');
-        if (!cache.exists() && !cache.mkdir()) throw new Error('Cannot create code cache');
+        const jar = File.$new(THEME_JAR);
+        const tag = 'watchworkshop-monet-v6-' + jar.length() + '-' + jar.lastModified();
+        const codeCache = app.getCodeCacheDir();
+        const cache = File.$new(codeCache, tag);
+        if (!cache.exists()) {
+          const entries = typeof codeCache.listFiles === 'function' ? codeCache.listFiles() : null;
+          if (entries) {
+            for (let i = 0; i < entries.length; i++) {
+              const name = String(entries[i].getName());
+              if (name === 'watchworkshop-monet-v6' || name.indexOf('watchworkshop-monet-v6-') === 0) {
+                deleteTree(entries[i]);
+              }
+            }
+          }
+          if (!cache.mkdir()) throw new Error('Cannot create code cache');
+        }
         const loader = Java.use('dalvik.system.DexClassLoader').$new(
           THEME_JAR, cache.getAbsolutePath(), null, app.getClassLoader()
         );

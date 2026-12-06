@@ -9,8 +9,8 @@ import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.LayerDrawable;
 import android.view.View;
+import android.view.ViewParent;
 import java.lang.ref.WeakReference;
-import java.lang.reflect.Field;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.WeakHashMap;
@@ -28,26 +28,18 @@ final class ControlCorners {
   boolean isEnabled(){return enabled;}
 
   Tile bind(View view)throws Exception {
-    View parent=(View)view.getParent();
+    ViewParent rawParent=view.getParent();
+    if(!(rawParent instanceof View))throw new IllegalArgumentException("Unexpected tile parent "+rawParent);
+    View parent=(View)rawParent;
     String cls=parent.getClass().getName();
     if(!cls.equals("e.e.c.b.u.h.H")&&!cls.equals("e.e.c.b.u.h.J"))throw new IllegalArgumentException("Unexpected tile parent "+cls);
     Grid grid=grids.get(parent);if(grid==null){grid=new Grid(parent);grids.put(parent,grid);}
     return new Tile(view,grid);
   }
 
-  private final class Grid {
+  private static final class Grid {
     final WeakReference<View> view;
-    final Field gap,top;
-    final int originalGap,originalTop;
-    Grid(View v)throws Exception{view=new WeakReference<>(v);gap=field(v,"e");top=field(v,"g");originalGap=gap.getInt(v);originalTop=top.getInt(v);}
-    boolean apply()throws Exception {
-      View v=view.get();if(v==null)return false;
-      // Native H/J lay out and measure children themselves, so hit boxes move with the drawing.
-      int nextGap=originalGap,nextTop=originalTop;
-      boolean changed=gap.getInt(v)!=nextGap||top.getInt(v)!=nextTop;
-      if(changed){gap.setInt(v,nextGap);top.setInt(v,nextTop);v.requestLayout();}
-      return changed;
-    }
+    Grid(View v){view=new WeakReference<>(v);}
   }
 
   final class Tile {
@@ -58,25 +50,40 @@ final class ControlCorners {
     final boolean originalOverlap;
     final Mask mask=new Mask();
     final Drawable foreground;
-    boolean applied;
-    int x,y,width,height;
+    boolean applied,geometryValid;
+    int x,y,width,height,pagerLeft,pagerTop,pagerWidth,parentWidth;
     float[] radii=new float[4],verticalRadii=new float[4];
     Tile(View v,Grid grid){view=new WeakReference<>(v);this.grid=grid;originalForeground=v.getForeground();originalClip=v.getClipToOutline();originalOverlap=v.getHasOverlappingRendering();foreground=originalForeground==null?mask:new LayerDrawable(new Drawable[]{originalForeground,mask});}
     boolean apply()throws Exception {
-      View v=view.get();if(v==null)return false;boolean changed=grid.apply();
+      View v=view.get();if(v==null)return false;boolean changed=false;
       if(!enabled){if(applied){v.setForeground(originalForeground);v.setClipToOutline(originalClip);v.forceHasOverlappingRendering(originalOverlap);applied=false;changed=true;}return changed;}
-      View parent=grid.view.get();if(parent==null||v.getWidth()==0||v.getHeight()==0)return changed;
-      // Coordinates are relative to the panel, independent of page scroll and panel animation.
-      View pager=(View)parent.getParent();
-      x=v.getLeft();y=pager.getTop()+parent.getTop()+v.getTop();width=v.getWidth();height=v.getHeight();
-      float[] axes=CornerGeometry.axes(SCREEN_WIDTH,SCREEN_HEIGHT,x,y,width,height,OUTER_RADIUS,MINIMUM);
-      float[] next=Arrays.copyOfRange(axes,0,4),nextVertical=Arrays.copyOfRange(axes,4,8);
-      if(!Arrays.equals(next,radii)||!Arrays.equals(nextVertical,verticalRadii)){radii=next;verticalRadii=nextVertical;mask.radii=next;mask.verticalRadii=nextVertical;mask.rebuild();v.invalidate();changed=true;}
+      View parent=grid.view.get();if(parent==null||v.getWidth()==0||v.getHeight()==0)return false;
+      // Coordinates are relative to the panel: add pager offset, not parent.getLeft() (page 2 J shifts by page width).
+      View pager=(parent.getParent() instanceof View)?(View)parent.getParent():null;
+      int nextPagerLeft=pager!=null?pager.getLeft():0;
+      int nextPagerTop=pager!=null?pager.getTop():0;
+      int nextPagerWidth=pager!=null?pager.getWidth():0;
+      int nextParentWidth=parent.getWidth();
+      int nextX=nextPagerLeft+v.getLeft();
+      int nextY=nextPagerTop+parent.getTop()+v.getTop();
+      int nextWidth=v.getWidth();
+      int nextHeight=v.getHeight();
+      if(!geometryValid||nextX!=x||nextY!=y||nextWidth!=width||nextHeight!=height
+          ||nextPagerLeft!=pagerLeft||nextPagerTop!=pagerTop
+          ||nextPagerWidth!=pagerWidth||nextParentWidth!=parentWidth){
+        x=nextX;y=nextY;width=nextWidth;height=nextHeight;
+        pagerLeft=nextPagerLeft;pagerTop=nextPagerTop;pagerWidth=nextPagerWidth;parentWidth=nextParentWidth;
+        geometryValid=true;
+        float[] axes=CornerGeometry.axes(SCREEN_WIDTH,SCREEN_HEIGHT,x,y,width,height,OUTER_RADIUS,MINIMUM);
+        float[] next=Arrays.copyOfRange(axes,0,4),nextVertical=Arrays.copyOfRange(axes,4,8);
+        if(!Arrays.equals(next,radii)||!Arrays.equals(nextVertical,verticalRadii)){radii=next;verticalRadii=nextVertical;mask.radii=next;mask.verticalRadii=nextVertical;mask.rebuild();v.invalidate();changed=true;}
+      }
       if(!applied||v.getForeground()!=foreground){v.setClipToOutline(false);v.setForeground(foreground);v.forceHasOverlappingRendering(true);applied=true;changed=true;}
       return changed;
     }
     JSONObject describe()throws Exception {
       JSONObject result=new JSONObject();result.put("enabled",applied).put("x",x).put("y",y).put("width",width).put("height",height)
+          .put("pagerLeft",pagerLeft).put("pagerTop",pagerTop).put("pagerWidth",pagerWidth).put("parentWidth",parentWidth)
           .put("tl",radii[0]).put("tr",radii[1]).put("br",radii[2]).put("bl",radii[3])
           .put("tlY",verticalRadii[0]).put("trY",verticalRadii[1]).put("brY",verticalRadii[2]).put("blY",verticalRadii[3]);return result;
     }
@@ -105,10 +112,5 @@ final class ControlCorners {
     public void setAlpha(int alpha){paint.setAlpha(alpha);invalidateSelf();}
     public void setColorFilter(ColorFilter ignored){}
     public int getOpacity(){return PixelFormat.TRANSLUCENT;}
-  }
-
-  private static Field field(Object value,String name)throws Exception{
-    for(Class<?> cls=value.getClass();cls!=null;cls=cls.getSuperclass())try{Field f=cls.getDeclaredField(name);f.setAccessible(true);return f;}catch(NoSuchFieldException ignored){}
-    throw new NoSuchFieldException(name);
   }
 }

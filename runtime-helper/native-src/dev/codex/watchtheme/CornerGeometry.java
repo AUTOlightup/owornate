@@ -21,18 +21,31 @@ public final class CornerGeometry {
   /** 边距匹配容差（px）：某角两侧边距都落在 inset±该值内即视为贴近同一外角。 */
   private static final double MARGIN_TOLERANCE = 1.0;
 
+  /** 非对称贴角的最大纵横比保护，避免生成明显扁椭圆遮罩。 */
+  private static final float MAX_AXIS_RATIO = 1.35f;
+
   private CornerGeometry() {}
 
   /** TL/TR/BR/BL horizontal radii followed by vertical radii. Unequal margins use an ellipse. */
-  public static float[] axes(float screenWidth,float screenHeight,float x,float y,
-      float width,float height,float outerRadius,float minimum) {
-    float[] result=new float[8];
-    float[] horizontal={x,screenWidth-x-width,screenWidth-x-width,x};
-    float[] vertical={y,y,screenHeight-y-height,screenHeight-y-height};
-    for(int i=0;i<4;i++){
-      boolean adjacent=horizontal[i]>=0&&vertical[i]>=0&&horizontal[i]<outerRadius&&vertical[i]<outerRadius;
-      result[i]=clamp(adjacent?outerRadius-horizontal[i]:minimum,Math.max(0,width/2));
-      result[i+4]=clamp(adjacent?outerRadius-vertical[i]:minimum,Math.max(0,height/2));
+  public static float[] axes(float screenWidth, float screenHeight, float x, float y,
+      float width, float height, float outerRadius, float minimum) {
+    float[] result = new float[8];
+    float[] horizontal = {x, screenWidth - x - width, screenWidth - x - width, x};
+    float[] vertical = {y, y, screenHeight - y - height, screenHeight - y - height};
+    float maxInset = Math.max(0f, outerRadius - minimum);
+    float halfW = Math.max(0f, width / 2f);
+    float halfH = Math.max(0f, height / 2f);
+    for (int i = 0; i < 4; i++) {
+      boolean concentric = horizontal[i] >= 0f && vertical[i] >= 0f
+          && horizontal[i] < maxInset && vertical[i] < maxInset;
+      float rx = concentric ? Math.max(minimum, outerRadius - horizontal[i]) : minimum;
+      float ry = concentric ? Math.max(minimum, outerRadius - vertical[i]) : minimum;
+      if (concentric) {
+        rx = Math.min(rx, ry * MAX_AXIS_RATIO);
+        ry = Math.min(ry, rx * MAX_AXIS_RATIO);
+      }
+      result[i] = clamp(rx, halfW);
+      result[i + 4] = clamp(ry, halfH);
     }
     return result;
   }

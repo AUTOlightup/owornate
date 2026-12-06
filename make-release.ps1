@@ -61,7 +61,7 @@ foreach($name in $entry.Keys){
 }
 # Source allowlist excludes raw probes, root screenshots, build output and signing data.
 # Release-document screenshots remain with the historical validation records that cite them.
-foreach($dir in @('src','res','assets','tests','standalone','widget-host','capture','plugins','plugin-page','shared-java')){
+foreach($dir in @('src','res','assets','tests','standalone','widget-host','capture','plugins','plugin-page','shared-java','tools')){
     Get-ChildItem -LiteralPath (Join-Path $project $dir) -File -Recurse -Force |
         Where-Object {$_.Extension -notin @('.pyc','.pyo') -and $_.FullName -notmatch '[\\/]__pycache__[\\/]' -and $_.FullName -notmatch '[\\/]shared-java[\\/]dist[\\/]'} |
         ForEach-Object {$target=Join-Path $source $_.FullName.Substring($project.Length+1);New-Item -ItemType Directory -Force -Path (Split-Path -Parent $target)|Out-Null;Copy-Item -LiteralPath $_.FullName -Destination $target}

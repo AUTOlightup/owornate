@@ -51,11 +51,19 @@ function loadCore(flags, options = {}) {
   classes.set('android.os.Process', { myPid: () => 4242 });
   classes.set('java.io.File', {
     $new(a, b) {
-      const value = b === undefined ? String(a) : String(a) + '/' + String(b);
+      const parent = b === undefined ? '' : (a && a.path ? a.path : String(a));
+      const value = b === undefined ? String(a) : parent + '/' + String(b);
+      const name = value.split('/').pop();
       return {
         path: value,
-        exists: () => true,
-        mkdir: () => true,
+        exists: () => options.missingCache ? value === '/data/local/tmp/watchworkshop-runtime/theme.jar' : true,
+        mkdir: () => { if (options.createdDirs) options.createdDirs.push(value); return true; },
+        isDirectory: () => false,
+        listFiles: () => null,
+        getName: () => name,
+        delete: () => { if (options.deletedFiles) options.deletedFiles.push(value); return true; },
+        length: () => options.jarLength === undefined ? 1234 : options.jarLength,
+        lastModified: () => options.jarMtime === undefined ? 5678 : options.jarMtime,
         getAbsolutePath: () => value
       };
     }
@@ -74,7 +82,7 @@ function loadCore(flags, options = {}) {
       getContentResolver: () => ({}),
       getResources: () => ({ getIdentifier: () => 1 }),
       getPackageName: () => 'com.heytap.wearable.launcher',
-      getCodeCacheDir: () => '/cache',
+      getCodeCacheDir: () => options.codeCacheDir || '/cache',
       getClassLoader: () => ({})
     })
   });
@@ -178,6 +186,49 @@ function runPart(name, loaded) {
 
 {
   loadedFiles = [];
+  const createdDirs = [], deletedFiles = [];
+  const oldCacheEntry = {
+    path: '/cache/watchworkshop-monet-v6',
+    exists: () => true,
+    getName: () => 'watchworkshop-monet-v6',
+    isDirectory: () => true,
+    listFiles: () => [{
+      path: '/cache/watchworkshop-monet-v6/theme.dex',
+      exists: () => true,
+      isDirectory: () => false,
+      delete: () => { deletedFiles.push('/cache/watchworkshop-monet-v6/theme.dex'); return true; }
+    }],
+    delete: () => { deletedFiles.push('/cache/watchworkshop-monet-v6'); return true; }
+  };
+  const unrelatedEntry = {
+    path: '/cache/other-dir',
+    exists: () => true,
+    getName: () => 'other-dir',
+    isDirectory: () => true,
+    listFiles: () => [],
+    delete: () => { deletedFiles.push('/cache/other-dir'); return true; }
+  };
+  const f = loadCore({ codex_monet_enabled: 1, codex_widgets_enabled: 0, codex_capture_enabled: 0 }, {
+    missingCache: true,
+    jarLength: 4096,
+    jarMtime: 9999,
+    createdDirs,
+    deletedFiles,
+    codeCacheDir: {
+      path: '/cache',
+      listFiles: () => [oldCacheEntry, unrelatedEntry],
+      toString: () => '/cache'
+    }
+  });
+  runPart('monet', f);
+  assert.deepEqual(f.themes, ['/data/local/tmp/watchworkshop-runtime/theme.jar']);
+  assert.deepEqual(createdDirs, ['/cache/watchworkshop-monet-v6-4096-9999']);
+  assert.deepEqual(deletedFiles, ['/cache/watchworkshop-monet-v6/theme.dex', '/cache/watchworkshop-monet-v6']);
+  passed++;
+}
+
+{
+  loadedFiles = [];
   const f = loadCore({ codex_monet_enabled: 0, codex_widgets_enabled: 0, codex_capture_enabled: 0 });
   f.used.length = 0;
   runPart('capture', f);
@@ -196,6 +247,49 @@ function runPart(name, loaded) {
     'missing widgets module must not fall back to the old composite hook');
   assert.deepEqual(loadedFiles, [sourceFiles.core, sourceFiles.commit]);
   assert.equal(JSON.parse(f.writes[0].text).widgets, true, 'marker still reports requested flag');
+  passed++;
+}
+
+{
+  loadedFiles = [];
+  const createdDirs = [], deletedFiles = [];
+  const oldCacheEntry = {
+    path: '/cache/watchworkshop-monet-v6',
+    exists: () => true,
+    getName: () => 'watchworkshop-monet-v6',
+    isDirectory: () => true,
+    listFiles: () => [{
+      path: '/cache/watchworkshop-monet-v6/theme.dex',
+      exists: () => true,
+      isDirectory: () => false,
+      delete: () => { deletedFiles.push('/cache/watchworkshop-monet-v6/theme.dex'); return true; }
+    }],
+    delete: () => { deletedFiles.push('/cache/watchworkshop-monet-v6'); return true; }
+  };
+  const unrelatedEntry = {
+    path: '/cache/other-dir',
+    exists: () => true,
+    getName: () => 'other-dir',
+    isDirectory: () => true,
+    listFiles: () => [],
+    delete: () => { deletedFiles.push('/cache/other-dir'); return true; }
+  };
+  const f = loadCore({ codex_monet_enabled: 1, codex_widgets_enabled: 0, codex_capture_enabled: 0 }, {
+    missingCache: true,
+    jarLength: 4096,
+    jarMtime: 9999,
+    createdDirs,
+    deletedFiles,
+    codeCacheDir: {
+      path: '/cache',
+      listFiles: () => [oldCacheEntry, unrelatedEntry],
+      toString: () => '/cache'
+    }
+  });
+  runPart('monet', f);
+  assert.deepEqual(f.themes, ['/data/local/tmp/watchworkshop-runtime/theme.jar']);
+  assert.deepEqual(createdDirs, ['/cache/watchworkshop-monet-v6-4096-9999']);
+  assert.deepEqual(deletedFiles, ['/cache/watchworkshop-monet-v6/theme.dex', '/cache/watchworkshop-monet-v6']);
   passed++;
 }
 

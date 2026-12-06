@@ -39,6 +39,7 @@ import org.json.JSONObject;
 public final class ControlTheme {
   private static ControlTheme instance;
   private static final String TAG="WatchfaceTheme";
+  private final Application app;
   private final Context context;
   private final Handler main=new Handler(Looper.getMainLooper());
   private final ExecutorService worker=Executors.newSingleThreadExecutor(r->new Thread(r,"watchface-color"));
@@ -59,12 +60,14 @@ public final class ControlTheme {
   private volatile String mode,key="",fingerprint="",source="",error="";
   private volatile int style,computations,reads,applies;
   private volatile long computeMs;
+  private volatile boolean stopped;
   private boolean queued,reading,pending,wasVisible;
   private int revision;
   private String watched="";
   private ThemeBridge bridge;
 
   private ControlTheme(Application app) {
+    this.app=app;
     context=app.createDeviceProtectedStorageContext();
     chrome=new ControlChrome(context);
     preferences=context.getSharedPreferences("launcher_preference",0);
@@ -73,16 +76,16 @@ public final class ControlTheme {
     mode=settings.getString("mode","auto");
     palette=ThemePalette.fromSeed(settings.getInt("seed",0xff4285f4));
     autoPalette=palette;
-    preferenceListener=(p,k)->{if("sp_present_watch_face".equals(k))request();};
+    preferenceListener=(p,k)->{if(!stopped&&"sp_present_watch_face".equals(k))request();};
     preferences.registerOnSharedPreferenceChangeListener(preferenceListener);
     lifecycle=new Application.ActivityLifecycleCallbacks(){
-      public void onActivityResumed(Activity a){if(a.getWindow()!=null){int id=context.getResources().getIdentifier("status_bar","id",context.getPackageName());View v=a.getWindow().getDecorView().findViewById(id);if(v!=null)bindView(v);}request();}
+      public void onActivityResumed(Activity a){if(stopped)return;if(a.getWindow()!=null){int id=context.getResources().getIdentifier("status_bar","id",context.getPackageName());View v=a.getWindow().getDecorView().findViewById(id);if(v!=null)bindView(v);}request();}
       public void onActivityCreated(Activity a,Bundle b){}
       public void onActivityStarted(Activity a){}
       public void onActivityPaused(Activity a){}
       public void onActivityStopped(Activity a){}
       public void onActivitySaveInstanceState(Activity a,Bundle b){}
-      public void onActivityDestroyed(Activity a){View v=root.get();if(v!=null&&a.getWindow()!=null&&v.getRootView()==a.getWindow().getDecorView())unbind();}
+      public void onActivityDestroyed(Activity a){if(stopped)return;View v=root.get();if(v!=null&&a.getWindow()!=null&&v.getRootView()==a.getWindow().getDecorView())unbind();}
     };
     app.registerActivityLifecycleCallbacks(lifecycle);
     try {
@@ -90,6 +93,7 @@ public final class ControlTheme {
       Class<?> listener=app.getClassLoader().loadClass("e.e.c.b.y.g.aa$b");
       Object candidate=Proxy.newProxyInstance(app.getClassLoader(),new Class<?>[]{listener},(proxy,method,args)->{
         if(method.getDeclaringClass()==Object.class){if("hashCode".equals(method.getName()))return System.identityHashCode(proxy);if("equals".equals(method.getName()))return proxy==args[0];return "WatchfaceThemeListener";}
+        if(stopped)return null;
         request();return null;
       });
       manager.getMethod("a",listener).invoke(manager.getMethod("d").invoke(null),candidate);
@@ -99,6 +103,24 @@ public final class ControlTheme {
   }
 
   public static void start(Application app) {try{if(instance==null){instance=new ControlTheme(app);instance.bridge=new ThemeBridge(instance.context,instance.main);}}catch(Exception e){Log.e(TAG,"start failed",e);}}
+  public static void stop() {
+    ControlTheme current=instance;
+    if(current==null)return;
+    instance=null;
+    current.shutdown();
+  }
+  private void shutdown() {
+    stopped=true;
+    main.removeCallbacksAndMessages(null);
+    if(lifecycle!=null)app.unregisterActivityLifecycleCallbacks(lifecycle);
+    if(preferenceListener!=null)preferences.unregisterOnSharedPreferenceChangeListener(preferenceListener);
+    for(FileObserver observer:observers)observer.stopWatching();
+    observers.clear();watched="";
+    unbind();
+    chrome.clearDetails();
+    if(bridge!=null)bridge.close();
+    worker.shutdownNow();
+  }
   public static void bind(View view) {if(instance!=null&&view!=null)instance.bindView(view);}
   public static void refresh() {if(instance!=null)instance.request();}
   public static void beginDetails(){if(instance!=null)try{instance.chrome.beginDetails();}catch(Exception e){instance.fail("detail snapshot",e);}}
@@ -111,23 +133,44 @@ public final class ControlTheme {
 
   /** One durable settings update, then one UI application on the Launcher main thread. */
   static void managedSet(String mode,int seed,boolean rounded,ThemePalette sampled)throws Exception {
-    if(instance==null)throw new IllegalStateException("Helper not ready");
+    managedSet(mode,seed,rounded,null,sampled);
+  }
+
+  /** One durable settings update, then one UI application on the Launcher main thread. */
+  static void managedSet(String mode,int seed,boolean rounded,
+      FaceSource sampledSource,ThemePalette sampled)throws Exception {
+    if(instance==null||instance.stopped)throw new IllegalStateException("Helper not ready");
     if(!"auto".equals(mode)&&!"fixed".equals(mode)&&!"original".equals(mode))throw new IllegalArgumentException("Invalid mode");
     ThemePalette next="auto".equals(mode)?sampled:ThemePalette.fromSeed(seed);
     if(next==null)throw new IllegalArgumentException("Auto palette missing");
     if(!instance.settings.edit().putString("mode",mode).putInt("seed",next.seed).putBoolean("corners",rounded).commit())throw new java.io.IOException("Settings commit failed");
     instance.revision++;instance.mode=mode;instance.palette=next;
-    if("auto".equals(mode)){instance.autoPalette=next;instance.fingerprint="";}
+    if("auto".equals(mode)){
+      instance.autoPalette=next;
+      if(sampledSource!=null){
+        instance.key=sampledSource.key;
+        instance.style=sampledSource.style;
+        instance.source=sampledSource.path.isEmpty()?"resource:"+sampledSource.resource:sampledSource.path;
+        instance.fingerprint=sampledSource.fingerprint;
+        instance.watch(sampledSource);
+        instance.reads++;
+        instance.computations++;
+      }else{
+        instance.fingerprint="";
+      }
+    }
     instance.corners.setEnabled(rounded);instance.error="";instance.apply();instance.saveStatus();
     if(!instance.error.isEmpty())throw new java.io.IOException("Theme application failed");
-    if("auto".equals(mode))instance.request();
+    if("auto".equals(mode)&&sampledSource==null)instance.request();
   }
 
   private void bindView(View view) {
+    if(stopped)return;
     boolean fresh=root.get()!=view;int oldSize=tiles.size();
     if(fresh) {
       unbind();root=new WeakReference<>(view);
       draws=()->{
+        if(stopped)return true;
         View current=root.get();boolean visible=current!=null&&current.isShown()&&current.getGlobalVisibleRect(visibleRect);
         if(visible){if(!wasVisible)request();apply();}
         wasVisible=visible;return true;
@@ -154,24 +197,26 @@ public final class ControlTheme {
     if(view instanceof ViewGroup){ViewGroup group=(ViewGroup)view;for(int i=0;i<group.getChildCount();i++)collect(group.getChildAt(i));}
   }
 
-  private void request() {main.post(()->{if(queued)return;queued=true;main.postDelayed(()->{queued=false;read();},120);});}
+  private void request() {if(stopped)return;main.post(()->{if(stopped||queued)return;queued=true;main.postDelayed(()->{queued=false;if(!stopped)read();},120);});}
   private void read() {
-    if(!"auto".equals(mode))return;
+    if(stopped||!"auto".equals(mode))return;
     if(reading){pending=true;return;}
-    reading=true;final int ticket=revision;final int fallback=palette.seed;
+    reading=true;final int ticket=revision;
     worker.execute(()->{
+      if(stopped)return;
       FaceSource found=null;ThemePalette computed=null;String problem="";long duration=0;
       try {
         reads++;found=FaceSource.resolve(context);
         if(!found.fingerprint.equals(fingerprint)) {
           Bitmap bitmap=found.bitmap();
-          try{int[] pixels=new int[bitmap.getWidth()*bitmap.getHeight()];bitmap.getPixels(pixels,0,bitmap.getWidth(),0,0,bitmap.getWidth(),bitmap.getHeight());long begin=SystemClock.elapsedRealtime();computed=ThemePalette.fromPixels(pixels,fallback);duration=SystemClock.elapsedRealtime()-begin;}
+          try{int[] pixels=new int[bitmap.getWidth()*bitmap.getHeight()];bitmap.getPixels(pixels,0,bitmap.getWidth(),0,0,bitmap.getWidth(),bitmap.getHeight());long begin=SystemClock.elapsedRealtime();computed=ThemePalette.fromPixels(pixels,ThemePalette.NEUTRAL_SEED);duration=SystemClock.elapsedRealtime()-begin;}
           finally{bitmap.recycle();}
         }
       }catch(Exception e){problem=e.toString();Log.e(TAG,"read/quantize failed; keeping palette",e);}
       final FaceSource result=found;final ThemePalette next=computed;final String issue=problem;final long elapsed=duration;
       main.post(()->{
         reading=false;
+        if(stopped)return;
         if(ticket==revision&&"auto".equals(mode)) {
           if(result!=null){key=result.key;style=result.style;source=result.path.isEmpty()?"resource:"+result.resource:result.path;watch(result);}
           if(next!=null&&result!=null){palette=next;autoPalette=next;fingerprint=result.fingerprint;computations++;computeMs=elapsed;settings.edit().putInt("seed",palette.seed).apply();apply();Log.i(TAG,"palette "+hex(palette.active)+" source="+source);}
@@ -183,11 +228,17 @@ public final class ControlTheme {
   }
 
   private void watch(FaceSource face) {
-    List<String> paths=new ArrayList<>();if(face.config.getParentFile().isDirectory())paths.add(face.config.getParent());
+    List<String> paths=new ArrayList<>();
+    File configDir=face.config.getParentFile();
+    if(configDir!=null&&configDir.isDirectory()){
+      paths.add(configDir.getAbsolutePath());
+    }else if(configDir!=null&&configDir.getParentFile()!=null&&configDir.getParentFile().isDirectory()){
+      paths.add(configDir.getParentFile().getAbsolutePath());
+    }
     if(!face.path.isEmpty()){String parent=new File(face.path).getParent();if(parent!=null&&!paths.contains(parent))paths.add(parent);}
     String joined=paths.toString();if(joined.equals(watched))return;
     for(FileObserver observer:observers)observer.stopWatching();observers.clear();watched=joined;
-    for(String path:paths){FileObserver observer=new FileObserver(path,FileObserver.CLOSE_WRITE|FileObserver.MOVED_TO|FileObserver.DELETE){public void onEvent(int event,String file){if(file!=null)request();}};observer.startWatching();observers.add(observer);}
+    for(String path:paths){FileObserver observer=new FileObserver(path,FileObserver.CLOSE_WRITE|FileObserver.MOVED_TO|FileObserver.DELETE){public void onEvent(int event,String file){if(file!=null&&!stopped)request();}};observer.startWatching();observers.add(observer);}
   }
 
   private void apply() {
@@ -211,9 +262,9 @@ public final class ControlTheme {
       View owner=view.get();if(owner==null)return false;boolean original="original".equals(mode),changed=shape.apply();
       if(toggle){int a=original?originalOn:palette.active,b=original?originalOff:palette.off;if(on.getInt(owner)!=a){on.setInt(owner,a);changed=true;}if(off.getInt(owner)!=b){off.setInt(owner,b);changed=true;}}
       Drawable current=(Drawable)icon.get(owner);
-      if(original){if(current==wrapped){originalIcon.clearColorFilter();originalIcon.setCallback(null);icon.set(owner,originalIcon);changed=true;}if(originalProgress!=null){originalProgress.clearColorFilter();originalProgress=null;changed=true;}}
+      if(original){if(current==wrapped){originalIcon.clearColorFilter();originalIcon.setCallback(owner);icon.set(owner,originalIcon);wrapped=null;changed=true;}if(originalProgress!=null){originalProgress.clearColorFilter();originalProgress=null;progressSeed=0;changed=true;}}
       else {
-        if(current!=null&&current!=wrapped){originalIcon=current;wrapped=new TintIcon(current.mutate(),owner,toggle);icon.set(owner,wrapped);changed=true;}
+        if(current!=null&&current!=wrapped){originalIcon=current;wrapped=new TintIcon(current.mutate(),owner,toggle);wrapped.setCallback(owner);icon.set(owner,wrapped);changed=true;}
         if(!toggle){Drawable p=(Drawable)progress.get(owner);if(p!=null&&(p!=originalProgress||progressSeed!=palette.seed)){originalProgress=p;progressSeed=palette.seed;p.mutate().setColorFilter(palette.track,PorterDuff.Mode.SRC_IN);changed=true;}}
       }
       if(wrapped!=null&&wrapped.seed!=palette.seed){wrapped.seed=palette.seed;wrapped.color=0;changed=true;}

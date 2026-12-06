@@ -22,8 +22,15 @@ final class ThemeBridge {
   private final String session=UUID.randomUUID().toString();
   private final ExecutorService worker=Executors.newSingleThreadExecutor(r->new Thread(r,"theme-bridge"));
   private final FileObserver observer;
+  private volatile boolean closed;
   private boolean busy;
   private String lastId="";
+
+  private static final class SampleResult {
+    final FaceSource source;
+    final ThemePalette palette;
+    SampleResult(FaceSource source,ThemePalette palette){this.source=source;this.palette=palette;}
+  }
 
   ThemeBridge(Context context,Handler main)throws Exception {
     this.context=context;this.main=main;
@@ -32,9 +39,15 @@ final class ThemeBridge {
     Os.chmod(directory.getAbsolutePath(),0700);
     write("hello.json",new JSONObject().put("protocol",1).put("helperVersion",6).put("session",session).put("pid",Process.myPid()));
     observer=new FileObserver(directory.getAbsolutePath(),FileObserver.MOVED_TO){
-      public void onEvent(int event,String file){if("request.json".equals(file))main.post(()->receive());}
+      public void onEvent(int event,String file){if("request.json".equals(file)&&!closed)main.post(()->receive());}
     };
     observer.startWatching();
+  }
+
+  void close() {
+    closed=true;
+    observer.stopWatching();
+    worker.shutdownNow();
   }
 
   private void receive() {
@@ -57,12 +70,19 @@ final class ThemeBridge {
       final JSONObject req=request,cfg=config;
       final String mode=config.getString("mode");
       final int seed=parseSeed(config.getString("seedArgb"));
-      final int fallback=parseSeed(before.getString("seed"));
       worker.execute(()->{
-        ThemePalette palette=null;String problem="";
-        try{palette="auto".equals(mode)?sample(fallback):ThemePalette.fromSeed(seed);}catch(Exception e){problem="SAMPLE_FAILED";Log.e("WatchfaceTheme","bridge sample failed",e);}
-        final ThemePalette sampled=palette;final String issue=problem;
+        if(closed)return;
+        SampleResult autoResult=null;ThemePalette fixedPalette=null;String problem="";
+        try{
+          if("auto".equals(mode))autoResult=sample();
+          else fixedPalette=ThemePalette.fromSeed(seed);
+        }catch(Exception e){problem="SAMPLE_FAILED";Log.e("WatchfaceTheme","bridge sample failed",e);}
+        final SampleResult sampledResult=autoResult;
+        final FaceSource sampledSource=sampledResult!=null?sampledResult.source:null;
+        final ThemePalette sampled=sampledResult!=null?sampledResult.palette:fixedPalette;
+        final String issue=problem;
         main.post(()->{
+          if(closed)return;
           if(!issue.isEmpty()){finish(req,false,issue,null,null);return;}
           JSONObject prior=null;boolean attempted=false;
           try {
@@ -70,7 +90,7 @@ final class ThemeBridge {
             if("preview".equals(action)){finish(req,true,"",safeState(),paletteJson(sampled));return;}
             prior=safeState();
             if("apply".equals(action))write("previous.json",new JSONObject().put("before",configFromState(prior)));
-            attempted=true;ControlTheme.managedSet(mode,seed,cfg.getBoolean("corners"),sampled);
+            attempted=true;ControlTheme.managedSet(mode,seed,cfg.getBoolean("corners"),sampledSource,sampled);
             JSONObject after=safeState();
             if(!mode.equals(after.getString("mode"))||cfg.getBoolean("corners")!=after.getBoolean("corners")||("fixed".equals(mode)&&parseSeed(after.getString("seed"))!=seed))throw new IOException("VERIFY_FAILED");
             if("rollback".equals(action))new File(directory,"previous.json").delete();
@@ -84,9 +104,9 @@ final class ThemeBridge {
     }catch(Exception e){if(request!=null)finish(request,false,e.getMessage()==null?"INVALID_REQUEST":e.getMessage(),null,null);}
   }
 
-  private ThemePalette sample(int fallback)throws Exception {
+  private SampleResult sample()throws Exception {
     FaceSource source=FaceSource.resolve(context);Bitmap bitmap=source.bitmap();
-    try{int[] pixels=new int[bitmap.getWidth()*bitmap.getHeight()];bitmap.getPixels(pixels,0,bitmap.getWidth(),0,0,bitmap.getWidth(),bitmap.getHeight());return ThemePalette.fromPixels(pixels,fallback);}
+    try{int[] pixels=new int[bitmap.getWidth()*bitmap.getHeight()];bitmap.getPixels(pixels,0,bitmap.getWidth(),0,0,bitmap.getWidth(),bitmap.getHeight());return new SampleResult(source,ThemePalette.fromPixels(pixels,ThemePalette.NEUTRAL_SEED));}
     finally{bitmap.recycle();}
   }
 

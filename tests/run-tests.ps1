@@ -32,3 +32,20 @@ $rsaSources=@(
 if($LASTEXITCODE -ne 0){throw 'rsa keystore test compile failed'}
 & "$JdkHome/bin/java.exe" -cp $rsaBuild dev.codex.watchworkshop.RsaKeyStoreTest
 if($LASTEXITCODE -ne 0){throw 'rsa keystore tests failed'}
+
+# ---------------------------------------------------------------------------
+# 3) WatchTheme 核心纯 Java 回归测试：CornerGeometry + ThemePalette，不连设备。
+# ---------------------------------------------------------------------------
+$helperVendor=Join-Path $projectRoot 'runtime-helper/vendor'
+$helperNative=Join-Path $projectRoot 'runtime-helper/native-src/dev/codex/watchtheme'
+$helperBuild=Join-Path $workBase ('watchtheme-helper-test-'+(Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
+New-Item -ItemType Directory -Path $helperBuild -Force | Out-Null
+$helperSources=@(Get-ChildItem -LiteralPath $helperVendor -Filter '*.java' -Recurse -File | Sort-Object FullName | ForEach-Object { $_.FullName })+@(
+    (Join-Path $helperNative 'ThemePalette.java'),
+    (Join-Path $helperNative 'CornerGeometry.java'),
+    (Join-Path $PSScriptRoot 'WatchThemeHelperTest.java')
+)
+& "$JdkHome/bin/javac.exe" -encoding UTF-8 --release 17 -d $helperBuild @helperSources
+if($LASTEXITCODE -ne 0){throw 'watchtheme helper test compile failed'}
+& "$JdkHome/bin/java.exe" -cp $helperBuild WatchThemeHelperTest
+if($LASTEXITCODE -ne 0){throw 'watchtheme helper tests failed'}

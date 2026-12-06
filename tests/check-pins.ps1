@@ -89,7 +89,7 @@ foreach ($hookRel in @(
 }
 
 # 5) Public plugins and manager sources remain generic (no QQ/Tencent/PowerGuard references)
-foreach ($rel in @('plugins/hide', 'plugins/storage-threshold', 'src')) {
+foreach ($rel in @('plugins/hide', 'plugins/storage-threshold', 'src', 'tools')) {
     $scanFiles = Get-ChildItem -LiteralPath (Join-Path $project $rel) -Recurse -File
     foreach ($file in $scanFiles) {
         $content = [IO.File]::ReadAllText($file.FullName, [Text.Encoding]::UTF8)

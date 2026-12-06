@@ -19,6 +19,8 @@ public final class ThemePalettePreview {
   private static final double ACCENT_CHROMA = 36.0;
   /** 中性色（neutral）色度，保持选中/轨道底色接近灰阶。 */
   private static final double NEUTRAL_CHROMA = 6.0;
+  /** 低于该 HCT 色度的纯灰阶种子按无彩色派生（覆盖全部纯灰 <=2.87 且远低于“月白 #E3E9F1”的 ~8.43）。 */
+  private static final double ACHROMATIC_CHROMA = 4.0;
 
   private static final int TONE_ACTIVE = 80;
   private static final int TONE_ON_ACTIVE = 20;
@@ -77,15 +79,20 @@ public final class ThemePalettePreview {
    * @return 由该种子色派生的调色板。
    */
   public static ThemePalettePreview fromSeed(int seed) {
-    double hue = Hct.fromInt(seed).getHue();
-    int active = Hct.from(hue, ACCENT_CHROMA, TONE_ACTIVE).toInt();
-    int onActive = Hct.from(hue, ACCENT_CHROMA, TONE_ON_ACTIVE).toInt();
-    int track = Hct.from(hue, ACCENT_CHROMA, TONE_TRACK).toInt();
-    int off = Hct.from(hue, NEUTRAL_CHROMA, TONE_OFF).toInt();
-    int onOff = Hct.from(hue, NEUTRAL_CHROMA, TONE_ON_OFF).toInt();
-    int secondary = Hct.from(hue, NEUTRAL_CHROMA, TONE_SECONDARY).toInt();
-    int muted = Hct.from(hue, NEUTRAL_CHROMA, TONE_MUTED).toInt();
-    int status = Hct.from(hue, 4.0, TONE_STATUS).toInt();
+    Hct hct = Hct.fromInt(seed);
+    double hue = hct.getHue();
+    boolean achromatic = hct.getChroma() < ACHROMATIC_CHROMA;
+    double accentChroma = achromatic ? 0.0 : ACCENT_CHROMA;
+    double neutralChroma = achromatic ? 0.0 : NEUTRAL_CHROMA;
+    double statusChroma = achromatic ? 0.0 : 4.0;
+    int active = Hct.from(hue, accentChroma, TONE_ACTIVE).toInt();
+    int onActive = Hct.from(hue, accentChroma, TONE_ON_ACTIVE).toInt();
+    int track = Hct.from(hue, accentChroma, TONE_TRACK).toInt();
+    int off = Hct.from(hue, neutralChroma, TONE_OFF).toInt();
+    int onOff = Hct.from(hue, neutralChroma, TONE_ON_OFF).toInt();
+    int secondary = Hct.from(hue, neutralChroma, TONE_SECONDARY).toInt();
+    int muted = Hct.from(hue, neutralChroma, TONE_MUTED).toInt();
+    int status = Hct.from(hue, statusChroma, TONE_STATUS).toInt();
     return new ThemePalettePreview(seed, active, onActive, off, onOff, track, secondary, muted, status);
   }
 }

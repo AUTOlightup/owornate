@@ -68,6 +68,7 @@ public final class ThemePalettePreviewTest {
     testToneHueAndOfficialAlgorithm();
     testContrastFloorsAndOrdering();
     testSeedPreservedAndRepeatable();
+    testAchromaticGrayscaleSeeds();
 
     System.out.println("ThemePalettePreviewTest: " + (checks - failures) + "/" + checks + " checks passed");
     if (failures > 0) {
@@ -164,6 +165,34 @@ public final class ThemePalettePreviewTest {
     ThemePalettePreview opaque = ThemePalettePreview.fromSeed(0xFFBCA8F5);
     ThemePalettePreview ghost = ThemePalettePreview.fromSeed(0x01BCA8F5);
     check("alpha does not change derived colors", sameFields(opaque, ghost));
+  }
+
+  /** 纯灰阶种子（0xFF8E8E8E、0xFF000000、0xFFFFFFFF）派生一致的无彩色高对比色阶。 */
+  private static void testAchromaticGrayscaleSeeds() {
+    int[] graySeeds = {0xFF8E8E8E, 0xFF000000, 0xFFFFFFFF};
+    ThemePalettePreview baseline = ThemePalettePreview.fromSeed(0xFF8E8E8E);
+    for (int seed : graySeeds) {
+      ThemePalettePreview p = ThemePalettePreview.fromSeed(seed);
+      String tag = String.format("gray %08X", seed);
+      check(tag + " seed preserved", p.seed == seed);
+      check(tag + " matches 0xFF8E8E8E palette", sameFields(p, baseline));
+      check(tag + " all fields opaque", isFullyOpaque(p));
+      check(tag + " active achromatic", isPureGray(p.active));
+      check(tag + " track achromatic", isPureGray(p.track));
+      check(tag + " status achromatic", isPureGray(p.status));
+      check(tag + " active/onActive >= 4.5", contrast(p.active, p.onActive) >= 4.5);
+      check(tag + " off/onOff >= 4.5", contrast(p.off, p.onOff) >= 4.5);
+      check(tag + " secondary on black >= 7", contrast(0xFF000000, p.secondary) >= 7.0);
+      check(tag + " status on black >= 10", contrast(0xFF000000, p.status) >= 10.0);
+      check(tag + " muted on black >= 4.4", contrast(0xFF000000, p.muted) >= 4.4);
+    }
+  }
+
+  private static boolean isPureGray(int argb) {
+    int r = (argb >> 16) & 0xFF;
+    int g = (argb >> 8) & 0xFF;
+    int b = argb & 0xFF;
+    return r == g && g == b;
   }
 
   // ---- helpers -----------------------------------------------------------

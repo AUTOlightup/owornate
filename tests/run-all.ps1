@@ -260,6 +260,7 @@ $stateTestWork = Join-Path $project ('work\state-test-' + [Guid]::NewGuid().ToSt
 $psSuites = @(
     @{ Name = 'run-adb-client-decode-test.ps1'; Args = @{ JdkHome = $JdkHome; BuildRoot = (Join-Path $BuildRoot 'adb-decode') } },
     @{ Name = 'run-anniversary-tests.ps1'; Args = @{ JdkHome = $JdkHome; JsonJar = $JsonJar; BuildRoot = (Join-Path $BuildRoot 'anniversary') } },
+    @{ Name = 'run-cli-tests.ps1'; Args = @{ JdkHome = $JdkHome; JsonJar = $JsonJar; Python = $Python; PackageFile = $monetPkg; BuildRoot = (Join-Path $BuildRoot 'cli') } },
     @{ Name = 'run-app-hooks-tests.ps1'; Args = @{ JdkHome = $JdkHome; JsonJar = $JsonJar; BuildRoot = (Join-Path $BuildRoot 'app-hooks') } },
     @{ Name = 'run-countdown-tests.ps1'; Args = @{ JdkHome = $JdkHome; BuildRoot = (Join-Path $BuildRoot 'countdown') } },
     @{ Name = 'run-launcher-plugin-tests.ps1'; Args = @{ JdkHome = $JdkHome; JsonJar = $JsonJar; PackageDir = $launcherPkgDir; BuildRoot = (Join-Path $BuildRoot 'launcher-plugin') } },

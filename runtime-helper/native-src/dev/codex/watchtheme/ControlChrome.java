@@ -14,6 +14,7 @@ import android.widget.ImageView;
 import android.widget.TextView;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -27,6 +28,7 @@ final class ControlChrome {
   private final List<Item> top=new ArrayList<>(),details=new ArrayList<>();
   private final Map<View,Item> records=new WeakHashMap<>();
   private WeakReference<View> net=new WeakReference<>(null),detailRoot=new WeakReference<>(null);
+  private Field phoneStateField;
   private ViewTreeObserver.OnPreDrawListener draws;
   private View.OnAttachStateChangeListener attach;
   private ThemePalette palette;
@@ -34,10 +36,10 @@ final class ControlChrome {
   int updates;
 
   ControlChrome(Context context){this.context=context;}
-  void clearTop(){top.clear();net=new WeakReference<>(null);}
+  void clearTop(){top.clear();net=new WeakReference<>(null);phoneStateField=null;}
   void collect(View view)throws Exception {
     String cls=view.getClass().getName(),id=name(view);
-    if(cls.endsWith(".NetSignalView"))net=new WeakReference<>(view);
+    if(cls.endsWith(".NetSignalView")){net=new WeakReference<>(view);phoneStateField=field(view,"s");}
     if(cls.endsWith(".BatteryPowerView"))add(top,view,"battery");
     else if("tile_indicator".equals(id))add(top,view,"dots");
     else if(view instanceof ImageView && (cls.endsWith(".StatusBarTopImageView")||"nfc_view".equals(id)||"gps".equals(id)||"battery_charge".equals(id)))add(top,view,id);
@@ -71,9 +73,13 @@ final class ControlChrome {
     root.getViewTreeObserver().addOnPreDrawListener(draws);root.addOnAttachStateChangeListener(attach);
     if(palette!=null)applyList(details,original);
   }
-  private void clearDetails(){View old=detailRoot.get();if(old!=null){if(draws!=null&&old.getViewTreeObserver().isAlive())old.getViewTreeObserver().removeOnPreDrawListener(draws);if(attach!=null)old.removeOnAttachStateChangeListener(attach);}details.clear();detailRoot=new WeakReference<>(null);draws=null;attach=null;}
+  void clearDetails(){View old=detailRoot.get();if(old!=null){if(draws!=null&&old.getViewTreeObserver().isAlive())old.getViewTreeObserver().removeOnPreDrawListener(draws);if(attach!=null)old.removeOnAttachStateChangeListener(attach);}details.clear();detailRoot=new WeakReference<>(null);draws=null;attach=null;}
   private boolean applyList(List<Item> list,boolean restore)throws Exception {boolean changed=false;for(int i=list.size()-1;i>=0;i--){Item item=list.get(i);View v=item.view.get();if(v==null){list.remove(i);continue;}changed|=item.apply(v,restore);}return changed;}
-  private int phoneState()throws Exception {View v=net.get();return v==null?0:field(v,"s").getInt(v);}
+  private int phoneState()throws Exception {
+    View v=net.get();if(v==null)return 0;
+    Field f=phoneStateField;if(f==null){f=field(v,"s");phoneStateField=f;}
+    return f.getInt(v);
+  }
   private int color(String role)throws Exception {
     if("action".equals(role))return palette.active;
     if("title".equals(role))return palette.secondary;
@@ -82,7 +88,7 @@ final class ControlChrome {
     // are near white; charging lightning alone keeps the full accent.
     if("phone_connect_view".equals(role)&&phoneState()!=1)return 0;
     if(!role.startsWith("des:")&&!role.startsWith("img:"))return "battery_charge".equals(role)?palette.active:palette.status;
-    if("iv_mobile_network_type".equals(role)||"iv_mobile_leave".equals(role)||"img:mobile".equals(role)||"img:battery".equals(role))return palette.active;
+    if("img:mobile".equals(role)||"img:battery".equals(role))return palette.active;
     if(role.endsWith("phone_connect")){return phoneState()==1?palette.active:ERROR;}
     if(role.endsWith("wifi")||role.endsWith("nfc")||role.endsWith("gps")||role.endsWith("airplane")||role.endsWith("microphone")||role.endsWith("hd"))return palette.active;
     if(role.startsWith("des:"))return palette.onOff;
@@ -97,6 +103,7 @@ final class ControlChrome {
     final WeakReference<View> view;final String role;
     final ColorStateList textColors;final ColorFilter imageFilter;
     final Field dot,trace;final int originalDot,originalTrace;
+    final Method setDotsMethod,setTraceMethod;
     final Paint[] paints;final int[] paintColors;
     WeakReference<Drawable> imageDrawable=new WeakReference<>(null);
     int appliedColor;boolean filtered;
@@ -104,14 +111,18 @@ final class ControlChrome {
       view=new WeakReference<>(v);this.role=role;
       textColors=v instanceof TextView?((TextView)v).getTextColors():null;
       imageFilter=v instanceof ImageView?((ImageView)v).getColorFilter():null;
-      if("dots".equals(role)){dot=field(v,"c");trace=field(v,"g");originalDot=dot.getInt(v);originalTrace=trace.getInt(v);}else{dot=trace=null;originalDot=originalTrace=0;}
+      if("dots".equals(role)){
+        dot=field(v,"c");trace=field(v,"g");originalDot=dot.getInt(v);originalTrace=trace.getInt(v);
+        setDotsMethod=v.getClass().getMethod("setPageIndicatorDotsColor",int.class);
+        setTraceMethod=v.getClass().getMethod("setTraceDotColor",int.class);
+      }else{dot=trace=null;originalDot=originalTrace=0;setDotsMethod=setTraceMethod=null;}
       if("battery".equals(role)){paints=new Paint[4];paintColors=new int[4];for(int i=0;i<4;i++){paints[i]=(Paint)field(v,String.valueOf((char)('a'+i))).get(v);paintColors[i]=paints[i].getColor();}}else{paints=null;paintColors=null;}
     }
     boolean apply(View v,boolean restore)throws Exception {
       boolean changed=false;
       if(dot!=null){int d=restore?originalDot:palette.muted,t=restore?originalTrace:palette.active;
-        if(dot.getInt(v)!=d){v.getClass().getMethod("setPageIndicatorDotsColor",int.class).invoke(v,d);changed=true;}
-        if(trace.getInt(v)!=t){v.getClass().getMethod("setTraceDotColor",int.class).invoke(v,t);changed=true;}
+        if(dot.getInt(v)!=d){setDotsMethod.invoke(v,d);changed=true;}
+        if(trace.getInt(v)!=t){setTraceMethod.invoke(v,t);changed=true;}
       }else if(paints!=null){for(int i=0;i<4;i++){int c=restore?paintColors[i]:palette.status;if(paints[i].getColor()!=c){paints[i].setColor(c);changed=true;}}}
       else if(v instanceof TextView){TextView tv=(TextView)v;int c=restore?textColors.getColorForState(tv.getDrawableState(),textColors.getDefaultColor()):color(role);
         if(!restore&&"des:mobile".equals(role)&&mobileInactive(tv))c=palette.secondary;

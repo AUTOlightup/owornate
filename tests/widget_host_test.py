@@ -34,6 +34,7 @@ v12_source = (project / 'widget-host/WatchHide-Launcher-Hook-v12.js').read_bytes
 v13_source = (project / 'widget-host/WatchHide-Launcher-Hook-v13.js').read_bytes()
 V12_SHA = '4bc93055211b1c070155b45808955b6e41380c51edc63010ba8f0f759c508ac0'
 V13_SHA = 'd0d3406f1ce940f20f2089b2962c41d5eb0830249cd781887f37fecc90c088d7'
+LEGACY_THEME_SHA = '706205ab96a67bfca062bca5152f89fe7cfaddc5ed9db2fe121d1697723dca74'
 check(v12_source.startswith(v11_source), 'v12 preserves the complete v11 byte prefix')
 check(hashlib.sha256(v12_source).hexdigest() == V12_SHA, 'v12 remains the released v12 bytes')
 check(hashlib.sha256(v13_source).hexdigest() == V13_SHA, 'v13 matches the integrated payload hash')
@@ -78,6 +79,9 @@ with tempfile.TemporaryDirectory(prefix='widget-host-', dir=work) as scratch:
 
     control = (project / 'widget-host' / 'widget-manage.sh').read_text(encoding='utf-8')
     check(V13_SHA in control, 'widget script pins the v13 payload')
+    check(f'THEME={LEGACY_THEME_SHA}' in control, 'widget script pins the legacy shared theme')
+    shared_theme_sha = hashlib.sha256((root / 'shared-theme.jar').read_bytes()).hexdigest()
+    control = control.replace(f'THEME={LEGACY_THEME_SHA}', f'THEME={shared_theme_sha}', 1)
     control = control.replace('BASE=/data/local/tmp/watchhide', 'BASE=./base')
     control = control.replace('SOURCE=/data/user/0/dev.codex.watchworkshop/files/widget-host', 'SOURCE=./source')
     control = control.replace('SYS=/data/system/sys_process_switch_list.xml', 'SYS=./system/sys_process_switch_list.xml')
@@ -416,6 +420,9 @@ with tempfile.TemporaryDirectory(prefix='widget-host-', dir=work) as scratch:
     write14('settings', 'case "$1" in\nget) cat "$SIM_ROOT/settings-$3" 2>/dev/null || echo null;;\n'
                         'put) printf "%s\\n" "$4" > "$SIM_ROOT/settings-$3";;\ndelete) rm -f "$SIM_ROOT/settings-$3";;\nesac\n')
     script14 = (project / 'widget-host/widget-manage.sh').read_text(encoding='utf-8')
+    check(f'THEME={LEGACY_THEME_SHA}' in script14, 'v14 widget script pins the legacy shared theme')
+    shared14_sha = hashlib.sha256((h14 / 'shared-theme.jar').read_bytes()).hexdigest()
+    script14 = script14.replace(f'THEME={LEGACY_THEME_SHA}', f'THEME={shared14_sha}', 1)
     for old, new in (('BASE=/data/local/tmp/watchhide', 'BASE=./base'),
                      ('SOURCE=/data/user/0/dev.codex.watchworkshop/files/widget-host', 'SOURCE=./source'),
                      ('SYS=/data/system/sys_process_switch_list.xml', 'SYS=./system/sys_process_switch_list.xml'),

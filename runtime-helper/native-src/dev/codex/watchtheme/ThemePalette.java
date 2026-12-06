@@ -33,6 +33,12 @@ public final class ThemePalette {
   private static final int QUANTIZE_MAX_COLORS = 64;
   /** alpha 低于该值的像素被忽略；其余像素强制为不透明。 */
   private static final int MIN_ALPHA = 128;
+  /** 无彩色/黑白表盘的固定中性回退种子色，确保跨表盘切换幂等。 */
+  public static final int NEUTRAL_SEED = 0xFF8E8E8E;
+  /** 低于该 HCT 色度的纯灰阶种子按无彩色派生（覆盖全部纯灰 <=2.87 且远低于“月白 #E3E9F1”的 ~8.43）。 */
+  private static final double ACHROMATIC_CHROMA = 4.0;
+  /** alpha=0 哨兵，绝不与量化后的 0xFFxxxxxx 像素冲突，用于区分全灰表盘与有效彩色。 */
+  private static final int SCORE_SENTINEL = 0x00000001;
 
   /** 用于派生本调色板的种子色（ARGB）。 */
   public final int seed;
@@ -81,26 +87,31 @@ public final class ThemePalette {
    * @return 由该种子色派生的调色板。
    */
   public static ThemePalette fromSeed(int seed) {
-    double hue = Hct.fromInt(seed).getHue();
-    int active = Hct.from(hue, ACCENT_CHROMA, TONE_ACTIVE).toInt();
-    int onActive = Hct.from(hue, ACCENT_CHROMA, TONE_ON_ACTIVE).toInt();
-    int track = Hct.from(hue, ACCENT_CHROMA, TONE_TRACK).toInt();
-    int off = Hct.from(hue, NEUTRAL_CHROMA, TONE_OFF).toInt();
-    int onOff = Hct.from(hue, NEUTRAL_CHROMA, TONE_ON_OFF).toInt();
-    int secondary = Hct.from(hue, NEUTRAL_CHROMA, TONE_SECONDARY).toInt();
-    int muted = Hct.from(hue, NEUTRAL_CHROMA, TONE_MUTED).toInt();
-    int status = Hct.from(hue, 4.0, TONE_STATUS).toInt();
+    Hct hct = Hct.fromInt(seed);
+    double hue = hct.getHue();
+    boolean achromatic = hct.getChroma() < ACHROMATIC_CHROMA;
+    double accentChroma = achromatic ? 0.0 : ACCENT_CHROMA;
+    double neutralChroma = achromatic ? 0.0 : NEUTRAL_CHROMA;
+    double statusChroma = achromatic ? 0.0 : 4.0;
+    int active = Hct.from(hue, accentChroma, TONE_ACTIVE).toInt();
+    int onActive = Hct.from(hue, accentChroma, TONE_ON_ACTIVE).toInt();
+    int track = Hct.from(hue, accentChroma, TONE_TRACK).toInt();
+    int off = Hct.from(hue, neutralChroma, TONE_OFF).toInt();
+    int onOff = Hct.from(hue, neutralChroma, TONE_ON_OFF).toInt();
+    int secondary = Hct.from(hue, neutralChroma, TONE_SECONDARY).toInt();
+    int muted = Hct.from(hue, neutralChroma, TONE_MUTED).toInt();
+    int status = Hct.from(hue, statusChroma, TONE_STATUS).toInt();
     return new ThemePalette(seed, active, onActive, off, onOff, track, secondary, muted, status);
   }
 
   /**
    * 由一组 ARGB 像素派生调色板。
    *
-   * <p>alpha&lt;128 的像素被忽略，其余像素强制为不透明后量化取色；没有任何可用像素时返回
-   * {@code fromSeed(fallbackSeed)}。
+   * <p>alpha&lt;128 的像素被忽略，其余像素按黑底预乘后量化取色；没有任何可用像素时返回
+   * {@code fromSeed(fallbackSeed)}，全灰阶有效像素则固定回退 {@link #NEUTRAL_SEED}。
    *
    * @param pixels ARGB 像素，允许包含透明或半透明值；不会被本方法修改。
-   * @param fallbackSeed 无可用像素或取色失败时使用的 ARGB 回退种子色。
+   * @param fallbackSeed 无可用像素时使用的 ARGB 回退种子色。
    * @return 由像素主色（或回退色）派生的调色板。
    */
   public static ThemePalette fromPixels(int[] pixels, int fallbackSeed) {
@@ -109,12 +120,15 @@ public final class ThemePalette {
       return fromSeed(fallbackSeed);
     }
     Map<Integer, Integer> quantized = QuantizerCelebi.quantize(opaque, QUANTIZE_MAX_COLORS);
-    int seed = Score.score(quantized, 1, fallbackSeed, true).get(0);
+    int seed = Score.score(quantized, 1, SCORE_SENTINEL, true).get(0);
+    if (seed == SCORE_SENTINEL) {
+      return fromSeed(NEUTRAL_SEED);
+    }
     return fromSeed(seed);
   }
 
   /**
-   * 过滤掉 alpha&lt;128 的像素并把其余像素强制为不透明，保持原始相对顺序，不修改入参数组。
+   * 过滤掉 alpha&lt;128 的像素并对其余半透明像素按黑底做 alpha 预乘合成，保持原始相对顺序，不修改入参数组。
    */
   private static int[] filterOpaque(int[] pixels) {
     if (pixels == null || pixels.length == 0) {
@@ -123,10 +137,18 @@ public final class ThemePalette {
     int[] buffer = new int[pixels.length];
     int count = 0;
     for (int pixel : pixels) {
-      if (alphaOf(pixel) < MIN_ALPHA) {
+      int alpha = alphaOf(pixel);
+      if (alpha < MIN_ALPHA) {
         continue;
       }
-      buffer[count++] = pixel | 0xFF000000;
+      if (alpha == 0xFF) {
+        buffer[count++] = pixel;
+      } else {
+        int r = (((pixel >> 16) & 0xFF) * alpha + 127) / 255;
+        int g = (((pixel >> 8) & 0xFF) * alpha + 127) / 255;
+        int b = ((pixel & 0xFF) * alpha + 127) / 255;
+        buffer[count++] = 0xFF000000 | (r << 16) | (g << 8) | b;
+      }
     }
     if (count == buffer.length) {
       return buffer;
