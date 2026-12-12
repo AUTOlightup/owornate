@@ -15,13 +15,30 @@ const FileOutputStream = Java.use('java.io.FileOutputStream');
 const JavaString = Java.use('java.lang.String');
 const resolver = plugin.context.getContentResolver();
 
-const B = Java.use('b.e.a.p.k.j.b');
+function detectProfile() {
+  if (globalThis.__owTestProfile) return String(globalThis.__owTestProfile);
+  try {
+    return String(Java.use('android.os.Build').MODEL.value) === 'OWW211' ? 'ow3p' : 'ow2';
+  } catch (_) {
+    return 'ow2';
+  }
+}
+const SPECS = {
+  ow2: { thresholdClass: 'b.e.a.p.k.j.b', serviceClass: 'b.e.a.p.k.h', showMethod: 'h' },
+  ow3p: { thresholdClass: 'c.f.b.e.i.b.c', serviceClass: 'c.f.b.e.i.m', showMethod: 'i' }
+};
+const PROFILE = detectProfile();
+const SPEC = SPECS[PROFILE] || SPECS.ow2;
+if (typeof plugin.expose === 'function') {
+  plugin.expose({ SPECS: SPECS, detectProfile: detectProfile });
+}
+const B = Java.use(SPEC.thresholdClass);
 const origInitial = B.b.overload();
 const origGetUsable = B.b.overload('android.content.Context');
 const origFindNext = B.a.overload('android.content.Context');
 
-const StorageService = Java.use('b.e.a.p.k.h');
-const origShowIfNeeded = StorageService.h.overload();
+const StorageService = Java.use(SPEC.serviceClass);
+const origShowIfNeeded = StorageService[SPEC.showMethod].overload();
 
 let state = { enabled: false, thresholdMb: 20, suppressPopup: false };
 
@@ -117,7 +134,7 @@ B.a.overload('android.content.Context').implementation = function (ctx) {
   return computeTargetMaxBytes(state, ctx, -1);
 };
 
-StorageService.h.overload().implementation = function () {
+StorageService[SPEC.showMethod].overload().implementation = function () {
   if (state.enabled && state.suppressPopup) {
     try { Log.i(TAG, 'suppressed low-storage popup'); } catch (_) {}
     return;

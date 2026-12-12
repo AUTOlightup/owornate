@@ -2,17 +2,25 @@
   "schemaVersion": 1,
   "runtime": "shell-v1",
   "permissions": ["root"],
-  "device": {
-    "model": "OW20W1",
-    "firmware": "OW20W1_11_A.92",
-    "sdk": 27,
-    "abi": "armeabi-v7a"
-  },
+  "devices": [
+    {
+      "model": "OW20W1",
+      "firmware": "OW20W1_11_A.92",
+      "sdk": 27,
+      "abi": "armeabi-v7a"
+    },
+    {
+      "model": "OWW211",
+      "firmware": "OWW211_11_A.142",
+      "sdk": 30,
+      "abi": "armeabi-v7a"
+    }
+  ],
   "id": "dev.owornate.alipay-global",
   "name": "支付宝全局碰一下",
   "description": "碰一下直接唤起支付宝，支持息屏与自启（需 OPPO 渠道 3152）",
-  "versionName": "0.2.2",
-  "versionCode": 4,
+  "versionName": "0.2.3",
+  "versionCode": 5,
   "restoreOnBoot": true,
   "settings": [
     {

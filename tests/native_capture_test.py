@@ -79,8 +79,8 @@ class Fixture:
         self._write(self.bin / "id", "#!/bin/sh\necho 0")
         self._write(self.bin / "getprop", r'''#!/bin/sh
 case "$1" in
-    ro.product.model) echo OW20W1 ;;
-    ro.build.display.id) echo OW20W1_11_A.92 ;;
+    ro.product.model) echo "${FAKE_MODEL:-OW20W1}" ;;
+    ro.build.display.id) echo "${FAKE_DISPLAY_ID:-OW20W1_11_A.92}" ;;
     *) exit 1 ;;
 esac''')
         self._write(self.bin / "df", r'''#!/bin/sh
@@ -151,10 +151,10 @@ kill "$@"''')
                                + "\nPROC=" + shlex.quote(posix_path(self.proc)))
         source = self._replace(source, '"/proc/$pid/cmdline"', '"$PROC/$pid.cmdline"', 2)
         source = self._replace(source, '"$(id -u)"', '"$(' + command("id") + ' -u)"')
-        source = self._replace(source, '"$(getprop ro.product.model)"',
-                               '"$(' + command("getprop") + ' ro.product.model)"')
-        source = self._replace(source, '"$(getprop ro.build.display.id)"',
-                               '"$(' + command("getprop") + ' ro.build.display.id)"')
+        source = self._replace(source, '$(getprop ro.product.model)',
+                               '$(' + command("getprop") + ' ro.product.model)')
+        source = self._replace(source, '$(getprop ro.build.display.id)',
+                               '$(' + command("getprop") + ' ro.build.display.id)')
         source = self._replace(source, 'free=$(df -k "$1"',
                                'free=$(' + command("df") + ' -k "$1"')
         source = self._replace(source, 'settings put system codex_capture_phase',
@@ -444,6 +444,27 @@ class NativeCaptureTest(unittest.TestCase):
         scan = f.text("am")
         self.assertIn("android.intent.action.MEDIA_SCANNER_SCAN_FILE", scan)
         self.assertIn("file://" + output, scan)
+
+    def test_ow3p_device_is_accepted_and_other_device_rejected(self):
+        f = self.fixture("device-check")
+        env = f.environment()
+        env["FAKE_MODEL"] = "OWW211"
+        env["FAKE_DISPLAY_ID"] = "OWW211_11_A.142"
+        ok = subprocess.run(
+            [str(git_bash()), posix_path(f.script), "status"],
+            cwd=str(f.root), env=env, text=True, encoding="utf-8", errors="replace",
+            capture_output=True, timeout=20,
+        )
+        self.assert_json(ok, "idle")
+
+        env["FAKE_DISPLAY_ID"] = "OWW211_11_A.999"
+        bad = subprocess.run(
+            [str(git_bash()), posix_path(f.script), "status"],
+            cwd=str(f.root), env=env, text=True, encoding="utf-8", errors="replace",
+            capture_output=True, timeout=20,
+        )
+        self.assertEqual(bad.returncode, 1)
+        self.assertEqual(bad.stdout.strip(), "DEVICE_UNSUPPORTED")
 
 
 if __name__ == "__main__":

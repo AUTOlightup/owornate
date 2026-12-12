@@ -93,7 +93,7 @@ final class CaptureManager {
     /** 阻塞到 token 对应的录制结束（最长约 3 分钟加保存时间）；结果不自动投影。 */
     static Status awaitEnd(Context context, String token) throws Exception {
         if (!token.matches("[a-f0-9]{32}")) throw new IllegalArgumentException("session");
-        return run(context, "wait " + token, 200000, 195000, false);
+        return run(context, "wait " + token, 200000, 195000, false, true);
     }
 
     /** 记下失败原因，但保留上次看到的录制和路径：连接失败不能证明录制已经停止。 */
@@ -115,14 +115,14 @@ final class CaptureManager {
 
     private static Status run(Context context, String action, int readMs, long totalMs)
             throws Exception {
-        return run(context, action, readMs, totalMs, true);
+        return run(context, action, readMs, totalMs, true, false);
     }
 
     private static Status run(Context context, String action, int readMs, long totalMs,
-            boolean publish) throws Exception {
+            boolean publish, boolean isolated) throws Exception {
         prepare(context);
         try {
-            Status status = RootShell.session(context, 1800, readMs, adb -> {
+            RootShell.Body<Status> body = adb -> {
                 String result = adb.shell("sh " + SCRIPT + " " + action, totalMs).trim();
                 if (adb.exitCode() != 0) throw new IOException(message(result));
                 JSONObject json = new JSONObject(result);
@@ -130,7 +130,10 @@ final class CaptureManager {
                     throw new IOException("未收到有效的录制状态，请重试");
                 }
                 return new Status(json);
-            });
+            };
+            Status status = isolated
+                    ? RootShell.sessionIsolated(context, 1800, readMs, body)
+                    : RootShell.session(context, 1800, readMs, body);
             if (publish) accept(context, status);
             return status;
         } catch (Exception error) {
@@ -148,7 +151,7 @@ final class CaptureManager {
         if (code == null || code.isEmpty()) return "";
         if (code.contains("ROOT_REQUIRED")) return "需电脑初始化";
         if (code.contains("MODULE_DISABLED")) return "请先启用截屏与录屏";
-        if (code.contains("DEVICE_UNSUPPORTED")) return "仅支持 OW20W1 / A.92";
+        if (code.contains("DEVICE_UNSUPPORTED")) return "仅支持 OW20W1 / A.92 或 OWW211 / A.142";
         if (code.contains("CAPTURE_BUSY")) return "录屏正忙，稍后重试";
         if (code.contains("STORAGE_LOW")) return "空间不足";
         if (code.contains("STORAGE_UNAVAILABLE")) return "存储不可用";

@@ -29,6 +29,10 @@ public final class PluginBootJob extends JobService {
         return context.getSharedPreferences("plugin_restore", 0).getString(id + ".error", "");
     }
 
+    static String bootIncompatibleReason(PluginManifest manifest) {
+        return PluginImportState.bootIncompatibleReason(manifest, CurrentDevice.detect());
+    }
+
     @Override public boolean onStartJob(JobParameters parameters) {
         AtomicBoolean stopped = new AtomicBoolean();
         running.put(parameters, stopped);
@@ -39,8 +43,16 @@ public final class PluginBootJob extends JobService {
                 for (PluginManifest manifest : repository.list()) {
                     if (stopped.get()) break;
                     if (!manifest.restoreOnBoot || !repository.restoreRequested(manifest.id)) continue;
-                    String error = "";
+                    String error = bootIncompatibleReason(manifest);
                     boolean enabled = false;
+                    if (error != null) {
+                        getSharedPreferences("plugin_restore", 0).edit()
+                                .putLong(manifest.id + ".time", System.currentTimeMillis())
+                                .putBoolean(manifest.id + ".enabled", false)
+                                .putString(manifest.id + ".error", error).commit();
+                        continue;
+                    }
+                    error = "";
                     try {
                         enabled = RootShell.session(this, 1800, 15000, adb -> {
                             PluginRunner runner = new PluginRunner(repository, command -> {

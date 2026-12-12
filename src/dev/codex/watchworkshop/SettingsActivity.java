@@ -380,7 +380,7 @@ public final class SettingsActivity extends WatchActivity {
         ui.value("屏幕", m.widthPixels + " × " + m.heightPixels + "px / density " + m.density);
         StatFs stat = new StatFs(getFilesDir().getAbsolutePath());
         ui.value("可用空间", (stat.getAvailableBytes() / 1024 / 1024) + " MB");
-        ui.value("适配", "OW20W1 / A.92");
+        ui.value("适配", "OW20W1 / A.92 · OWW211 / A.142");
         ui.value("小组件", widgetStatusText());
         ui.value("截屏录屏", captureStatusText());
     }

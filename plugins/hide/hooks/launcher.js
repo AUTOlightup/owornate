@@ -15,7 +15,61 @@ const PUBLIC_KEY = 'owornate_hide_public.' + plugin.id;
 const CLEAR_REQUEST = 'owornate_hide_clear_request.' + plugin.id;
 const CLEAR_RESULT = 'owornate_hide_clear_result.' + plugin.id;
 let notificationError = '', clearToken = '', clearSequence = 0;
-const NFC_TILE = 'e.e.c.b.u.f.a.Q';
+function detectProfile() {
+  if (globalThis.__owTestProfile) return String(globalThis.__owTestProfile);
+  try {
+    return String(Java.use('android.os.Build').MODEL.value) === 'OWW211' ? 'ow3p' : 'ow2';
+  } catch (_) {
+    return 'ow2';
+  }
+}
+const SPECS = {
+  ow2: {
+    classes: {
+      panel: 'e.e.c.b.u.h.G',
+      page1: 'e.e.c.b.u.h.H',
+      page2: 'e.e.c.b.u.h.J',
+      statusPresenter: 'e.e.c.b.u.e.b',
+      appsPresenter: 'e.e.c.b.a.d.d',
+      tileBase: 'e.e.c.b.u.f.l',
+      nfcTile: 'e.e.c.b.u.f.a.Q'
+    },
+    methods: {
+      loadAppsParams: ['java.util.List', 'boolean'],
+      tileKey: 'm',
+      tileRefresh: 'v',
+      netSet: 'a',
+      netRefresh: 'e',
+      statusFilter: 'a'
+    },
+    discoveryMode: 'javaChoose',
+    panelViewControlField: 'b'
+  },
+  ow3p: {
+    classes: {
+      panel: 'm5.h',
+      page1: 'm5.j',
+      page2: 'm5.l',
+      statusPresenter: 'i5.b',
+      appsPresenter: 'y2.a',
+      tileBase: 'j5.h',
+      nfcTile: 'k5.s'
+    },
+    methods: {
+      loadAppsParams: ['java.util.List', 'boolean', 'java.lang.String'],
+      tileKey: 'S',
+      tileRefresh: 'f0',
+      netSet: 'g',
+      netRefresh: 'c',
+      statusFilter: 'i'
+    },
+    discoveryMode: 'wmgWalk',
+    panelViewControlField: 'a'
+  }
+};
+const PROFILE = detectProfile();
+const SPEC = SPECS[PROFILE] || SPECS.ow2;
+const NFC_TILE = SPEC.classes.nfcTile;
 const GESTURES = ['single', 'double', 'triple', 'long'];
 // 多击判定：相邻两次点按不超过该间隔；成功切换或单击切换后同样间隔内的点按被吸收。
 const TAP_GAP = 300;
@@ -112,17 +166,17 @@ function hiddenTileIds(config, triggerId) {
 
 if (typeof plugin.expose === 'function') {
   plugin.expose({ parseConfig: parseConfig, createGesture: createGesture,
-    hiddenTileIds: hiddenTileIds, TAP_GAP: TAP_GAP });
+    hiddenTileIds: hiddenTileIds, TAP_GAP: TAP_GAP, SPECS: SPECS, detectProfile: detectProfile });
 }
 
-const G = Java.use('e.e.c.b.u.h.G');
-const H = Java.use('e.e.c.b.u.h.H');
-const J = Java.use('e.e.c.b.u.h.J');
-const StatusPresenter = Java.use('e.e.c.b.u.e.b');
+const G = Java.use(SPEC.classes.panel);
+const H = Java.use(SPEC.classes.page1);
+const J = Java.use(SPEC.classes.page2);
+const StatusPresenter = Java.use(SPEC.classes.statusPresenter);
 const Net = Java.use('com.heytap.wearable.launcher.statusbar.view.NetSignalView');
 const AppsView = Java.use('com.heytap.wearable.launcher.allapps.view.AllAppsContainerView');
-const AppsPresenter = Java.use('e.e.c.b.a.d.d');
-const TileBase = Java.use('e.e.c.b.u.f.l');
+const AppsPresenter = Java.use(SPEC.classes.appsPresenter);
+const TileBase = Java.use(SPEC.classes.tileBase);
 const View = Java.use('android.view.View');
 const ViewGroup = Java.use('android.view.ViewGroup');
 const TextView = Java.use('android.widget.TextView');
@@ -294,37 +348,46 @@ function rememberApps(list) {
 }
 // Java.choose suspends every thread. A thread that is inside one of our hooks waits for the
 // script lock and can never be suspended, so every heap scan happens before the first hook.
-Java.choose('e.e.c.b.u.h.G', {
-  onMatch: function (value) {
-    if (control !== null) return 'stop';
-    captureControl(value);
-    return 'stop';
-  },
-  onComplete: function () {}
-});
-Java.choose('com.heytap.wearable.launcher.statusbar.view.NetSignalView', {
-  onMatch: function (value) { if (net === null) net = Java.retain(Java.cast(value, Net)); return 'stop'; },
-  onComplete: function () {}
-});
-Java.choose('com.heytap.wearable.launcher.allapps.view.AllAppsContainerView', {
-  onMatch: function (value) { if (apps === null) apps = Java.retain(Java.cast(value, AppsView)); return 'stop'; },
-  onComplete: function () {}
-});
+if (SPEC.discoveryMode === 'javaChoose') {
+  Java.choose(SPEC.classes.panel, {
+    onMatch: function (value) {
+      if (control !== null) return 'stop';
+      captureControl(value);
+      return 'stop';
+    },
+    onComplete: function () {}
+  });
+  Java.choose('com.heytap.wearable.launcher.statusbar.view.NetSignalView', {
+    onMatch: function (value) { if (net === null) net = Java.retain(Java.cast(value, Net)); return 'stop'; },
+    onComplete: function () {}
+  });
+  Java.choose('com.heytap.wearable.launcher.allapps.view.AllAppsContainerView', {
+    onMatch: function (value) { if (apps === null) apps = Java.retain(Java.cast(value, AppsView)); return 'stop'; },
+    onComplete: function () {}
+  });
+}
 
-const loadApps = intercept(AppsView.onLoadInstalledApp.overload('java.util.List', 'boolean'),
+let lastAppsReason = 'all_changed';
+const hasAppsReason = SPEC.methods.loadAppsParams.length >= 3;
+const loadApps = intercept(
+  AppsView.onLoadInstalledApp.overload.apply(AppsView.onLoadInstalledApp, SPEC.methods.loadAppsParams),
   function (self, args, next) {
     try {
       if (apps === null || !apps.equals(self)) apps = Java.retain(Java.cast(self, AppsView));
+      if (hasAppsReason) lastAppsReason = args[2] === null ? 'all_changed' : String(args[2]);
       rememberApps(args[0]);
-      return loadAppsWith(self, filteredApps(fullApps), args[1]);
+      return loadAppsWith(self, filteredApps(fullApps), args[1], lastAppsReason);
     } catch (error) {
       note('app filter: ' + error);
       return next();
     }
-  });
-function loadAppsWith(view, list, fresh) { return loadApps(view, [list, fresh]); }
+  }
+);
+function loadAppsWith(view, list, fresh, reason) {
+  return loadApps(view, hasAppsReason ? [list, fresh, reason || lastAppsReason] : [list, fresh]);
+}
 function applyApps() {
-  if (apps && fullApps) loadAppsWith(apps, filteredApps(fullApps), false);
+  if (apps && fullApps) loadAppsWith(apps, filteredApps(fullApps), false, lastAppsReason);
 }
 
 // ---- Control-center tiles -------------------------------------------------------------------
@@ -474,7 +537,10 @@ function labelOf(tile) {
   return '';
 }
 function keyOf(tile) {
-  try { return String(Java.cast(tile, TileBase).m()); } catch (_) { return ''; }
+  try {
+    const t = Java.cast(tile, TileBase);
+    return String(t[SPEC.methods.tileKey]());
+  } catch (_) { return ''; }
 }
 function writeCatalog(g) {
   const items = [];
@@ -598,14 +664,21 @@ function toggleFromTile(source) {
   } catch (error) { note('toggle: ' + error); }
   writeLive();
   // A toggle button may flip its own checked look before the listener runs; resync it.
-  try { Java.cast(source.tile, TileBase).v(); } catch (_) {}
+  try {
+    const t = Java.cast(source.tile, TileBase);
+    t[SPEC.methods.tileRefresh]();
+  } catch (error) { note('tile refresh: ' + error); }
 }
 
 // ---- Network status icons -------------------------------------------------------------------
 function hideNetwork() { return hidden && config.hideNetworkStatus; }
-const netSet = intercept(Net.a.overload('android.view.View', 'int'), function (self, args, next) {
+const MOBILE_ICON_FIELD = 'a';
+let savedMobileIndex = -1, savedWifiIndex = -1;
+let savedMobileVis = -1, savedWifiVis = -1;
+const netSetMethod = Net[SPEC.methods.netSet].overload('android.view.View', 'int');
+const netSet = intercept(netSetMethod, function (self, args, next) {
   try {
-    if (hideNetwork() && args[0] !== null && args[0].equals(field(self, 'a'))) {
+    if (hideNetwork() && args[0] !== null && args[0].equals(field(self, MOBILE_ICON_FIELD))) {
       return netSetWith(self, args[0], 8);
     }
   } catch (error) { note('net set: ' + error); }
@@ -619,20 +692,64 @@ const netWifi = intercept(Net.f.overload(), function (self, _args, next) {
   }
   return result;
 });
+function viewIndex(group, child) {
+  try { return typeof group.indexOfChild === 'function' ? Number(group.indexOfChild(child)) : -1; } catch (_) { return -1; }
+}
+function viewVis(view) {
+  try { return typeof view.getVisibility === 'function' ? Number(view.getVisibility()) : -1; } catch (_) { return -1; }
+}
+function refreshMobile(n) {
+  const mName = SPEC.methods.netRefresh;
+  try {
+    if (Net[mName] && typeof Net[mName].overload === 'function') { Net[mName].overload().call(n); return true; }
+    const underscored = '_' + mName;
+    if (Net[underscored] && typeof Net[underscored].overload === 'function') { Net[underscored].overload().call(n); return true; }
+    const m = Net.class.getDeclaredMethod.overload('java.lang.String', '[Ljava.lang.Class;')
+      .call(Net.class, mName, Java.array('java.lang.Class', []));
+    m.setAccessible(true);
+    m.invoke(n, null);
+    return true;
+  } catch (err) {
+    if (SPEC.discoveryMode === 'javaChoose') throw err;
+    note('net refresh: ' + err);
+    return false;
+  }
+}
 function applyTop(n) {
   const parent = Java.cast(n, ViewGroup);
-  const mobile = Java.cast(field(n, 'a'), View);
+  const mobile = Java.cast(field(n, MOBILE_ICON_FIELD), View);
   const wifi = Java.cast(field(n, 'g'), View);
   if (hideNetwork()) {
+    if (mobile.getParent() !== null) {
+      if (savedMobileIndex < 0) savedMobileIndex = viewIndex(parent, mobile);
+      if (savedMobileVis < 0) savedMobileVis = viewVis(mobile);
+    }
+    if (wifi.getParent() !== null) {
+      if (savedWifiIndex < 0) savedWifiIndex = viewIndex(parent, wifi);
+      if (savedWifiVis < 0) savedWifiVis = viewVis(wifi);
+    }
     netSetWith(n, mobile, 8);
     wifi.setVisibility(8);
     // OEM callbacks may set visibility back to VISIBLE; detached children are never drawn.
     if (mobile.getParent() !== null) parent.removeView(mobile);
     if (wifi.getParent() !== null) parent.removeView(wifi);
   } else {
-    if (mobile.getParent() === null) parent.addView(mobile, 2, mobile.getLayoutParams());
-    if (wifi.getParent() === null) parent.addView(wifi, 4, wifi.getLayoutParams());
-    n.e.overload().call(n);
+    const hasCount = typeof parent.getChildCount === 'function';
+    if (mobile.getParent() === null) {
+      const idx = savedMobileIndex >= 0 ? savedMobileIndex : 2;
+      parent.addView(mobile, hasCount ? Math.min(idx, parent.getChildCount()) : idx, mobile.getLayoutParams());
+    }
+    if (wifi.getParent() === null) {
+      const idx = savedWifiIndex >= 0 ? savedWifiIndex : 4;
+      parent.addView(wifi, hasCount ? Math.min(idx, parent.getChildCount()) : idx, wifi.getLayoutParams());
+    }
+    savedMobileIndex = -1;
+    savedWifiIndex = -1;
+    if (!refreshMobile(n)) {
+      netSetWith(n, mobile, savedMobileVis >= 0 ? savedMobileVis : 8);
+    }
+    savedMobileVis = -1;
+    savedWifiVis = -1;
     netWifi(n, []);
   }
 }
@@ -644,7 +761,8 @@ intercept(Net.onAttachedToWindow.overload(), function (self, _args, next) {
   } catch (error) { note('net attach: ' + error); }
   return result;
 });
-intercept(StatusPresenter.a.overload('android.view.View', 'java.util.ArrayList'), function (_self, args, next) {
+const statusFilterMethod = StatusPresenter[SPEC.methods.statusFilter].overload('android.view.View', 'java.util.ArrayList');
+intercept(statusFilterMethod, function (_self, args, next) {
   if (hideNetwork() && args[0] !== null) {
     try {
       const tag = args[0].getTag();
@@ -737,6 +855,28 @@ resolver.registerContentObserver.overload('android.net.Uri', 'boolean', 'android
 
 Java.scheduleOnMainThread(function () {
   try {
+    if (SPEC.discoveryMode === 'wmgWalk') {
+      try {
+        const wmg = Java.use('android.view.WindowManagerGlobal').getInstance();
+        const views = Java.cast(field(wmg, 'mViews'), ArrayList);
+        const queue = [];
+        for (let i = 0; i < views.size(); i++) queue.push(views.get(i));
+        while (queue.length) {
+          const v = queue.shift();
+          const name = String(v.getClass().getName());
+          if (name === 'com.heytap.wearable.launcher.statusbar.view.StatusPanelView' && control === null) {
+            const ctrl = field(v, SPEC.panelViewControlField);
+            if (ctrl !== null) captureControl(ctrl);
+          } else if (name === SPEC.classes.panel && control === null) captureControl(v);
+          else if (name === 'com.heytap.wearable.launcher.statusbar.view.NetSignalView' && net === null) net = Java.retain(Java.cast(v, Net));
+          else if (name === 'com.heytap.wearable.launcher.allapps.view.AllAppsContainerView' && apps === null) apps = Java.retain(Java.cast(v, AppsView));
+          if (ViewGroup.class.isInstance(v)) {
+            const vg = Java.cast(v, ViewGroup);
+            for (let j = 0; j < vg.getChildCount(); j++) queue.push(vg.getChildAt(j));
+          }
+        }
+      } catch (walkErr) { note('wmg walk: ' + walkErr); }
+    }
     if (control !== null) scan(control, true);
     if (net !== null && hideNetwork()) applyTop(net);
     // The app model may have loaded before injection; reload it once from the presenter.

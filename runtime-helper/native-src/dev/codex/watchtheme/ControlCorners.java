@@ -32,7 +32,7 @@ final class ControlCorners {
     if(!(rawParent instanceof View))throw new IllegalArgumentException("Unexpected tile parent "+rawParent);
     View parent=(View)rawParent;
     String cls=parent.getClass().getName();
-    if(!cls.equals("e.e.c.b.u.h.H")&&!cls.equals("e.e.c.b.u.h.J"))throw new IllegalArgumentException("Unexpected tile parent "+cls);
+    if(!cls.equals("e.e.c.b.u.h.H")&&!cls.equals("e.e.c.b.u.h.J")&&!cls.equals("m5.j")&&!cls.equals("m5.l"))throw new IllegalArgumentException("Unexpected tile parent "+cls);
     Grid grid=grids.get(parent);if(grid==null){grid=new Grid(parent);grids.put(parent,grid);}
     return new Tile(view,grid);
   }
@@ -74,7 +74,9 @@ final class ControlCorners {
         x=nextX;y=nextY;width=nextWidth;height=nextHeight;
         pagerLeft=nextPagerLeft;pagerTop=nextPagerTop;pagerWidth=nextPagerWidth;parentWidth=nextParentWidth;
         geometryValid=true;
-        float[] axes=CornerGeometry.axes(SCREEN_WIDTH,SCREEN_HEIGHT,x,y,width,height,OUTER_RADIUS,MINIMUM);
+        int screenW=SCREEN_WIDTH,screenH=SCREEN_HEIGHT;
+        try{int dw=v.getResources().getDisplayMetrics().widthPixels,dh=v.getResources().getDisplayMetrics().heightPixels;if(dw>0&&dh>0){screenW=dw;screenH=dh;}}catch(Exception ignored){}
+        float[] axes=CornerGeometry.axes(screenW,screenH,x,y,width,height,OUTER_RADIUS,MINIMUM);
         float[] next=Arrays.copyOfRange(axes,0,4),nextVertical=Arrays.copyOfRange(axes,4,8);
         if(!Arrays.equals(next,radii)||!Arrays.equals(nextVertical,verticalRadii)){radii=next;verticalRadii=nextVertical;mask.radii=next;mask.verticalRadii=nextVertical;mask.rebuild();v.invalidate();changed=true;}
       }

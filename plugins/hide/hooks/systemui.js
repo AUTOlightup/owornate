@@ -5,9 +5,40 @@ const resultKey = 'owornate_hide_clear_result.' + plugin.id;
 const publicKey = 'owornate_hide_public.' + plugin.id;
 const Settings = Java.use('android.provider.Settings$System');
 const resolver = plugin.context.getContentResolver();
+function detectProfile() {
+  if (globalThis.__owTestProfile) return String(globalThis.__owTestProfile);
+  try {
+    return String(Java.use('android.os.Build').MODEL.value) === 'OWW211' ? 'ow3p' : 'ow2';
+  } catch (_) {
+    return 'ow2';
+  }
+}
+const SPECS = {
+  ow2: {
+    managerClass: 'b.e.a.p.h.o.d',
+    recordClass: 'b.e.a.p.h.t.b',
+    instanceMethod: 'y',
+    clearBulkMethod: 'r',
+    remainingMode: 'method:f',
+    removeMethod: 'a'
+  },
+  ow3p: {
+    managerClass: 'c.f.b.e.f.d.e',
+    recordClass: 'c.f.b.e.f.i.c',
+    instanceMethod: 'g',
+    clearBulkMethod: null,
+    remainingMode: 'field:a',
+    removeMethod: 'b'
+  }
+};
+const PROFILE = detectProfile();
+const SPEC = SPECS[PROFILE] || SPECS.ow2;
+if (typeof plugin.expose === 'function') {
+  plugin.expose({ SPECS: SPECS, detectProfile: detectProfile });
+}
 const Collector = Java.use('com.heytap.wearable.systemui.notification.service.NotificationCollectorService');
-const Manager = Java.use('b.e.a.p.h.o.d');
-const Record = Java.use('b.e.a.p.h.t.b');
+const Manager = Java.use(SPEC.managerClass);
+const Record = Java.use(SPEC.recordClass);
 const ArrayList = Java.use('java.util.ArrayList');
 function read(key) {
   const text = Settings.getString.overload('android.content.ContentResolver', 'java.lang.String')
@@ -38,13 +69,18 @@ function changed() {
       }
       const collector = Collector.a();
       if (!collector) throw new Error('notification listener unavailable');
-      const manager = Manager.y();
-      // Existing OEM bulk path clears history, unread counts, popups and MCU cards.
-      manager.r();
+      const manager = Manager[SPEC.instanceMethod]();
+      if (SPEC.clearBulkMethod) manager[SPEC.clearBulkMethod]();
       collector.cancelAllNotifications();
-      // Ongoing records can remain after bulk cleanup; remove presentation via OEM single-record path.
-      const remaining = ArrayList.$new(); remaining.addAll(manager.f());
-      const remove = manager.a.overload('b.e.a.p.h.t.b', 'boolean');
+      const remaining = ArrayList.$new();
+      if (SPEC.remainingMode.indexOf('field:') === 0) {
+        const fA = Manager.class.getDeclaredField(SPEC.remainingMode.slice(6));
+        fA.setAccessible(true);
+        remaining.addAll(Java.cast(fA.get(manager), ArrayList));
+      } else {
+        remaining.addAll(manager[SPEC.remainingMode.slice(7)]());
+      }
+      const remove = manager[SPEC.removeMethod].overload(SPEC.recordClass, 'boolean');
       for (let i = 0; i < remaining.size(); i++) remove.call(manager, Java.cast(remaining.get(i), Record), true);
       result(request.token, true, '');
     } catch (error) {

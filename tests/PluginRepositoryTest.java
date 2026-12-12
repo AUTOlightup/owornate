@@ -56,6 +56,7 @@ final class PluginRepositoryTest {
         Files.createDirectories(runtimeRoot);
 
         manifestContract();
+        manifestDeviceContracts();
         manifestRejections();
         launcherPayloads();
         launcherExtensions();
@@ -135,6 +136,98 @@ final class PluginRepositoryTest {
         expect(IllegalArgumentException.class, () -> manifest.validateConfig(bad),
                 "invalid config value");
         finish("manifest contract");
+    }
+
+    private static void manifestDeviceContracts() throws Exception {
+        String ow2Json = "{\"model\":\"OW20W1\",\"firmware\":\"OW20W1_11_A.92\","
+                + "\"sdk\":27,\"abi\":\"armeabi-v7a\"}";
+        String ow3pJson = "{\"model\":\"OWW211\",\"firmware\":\"OWW211_11_A.142\","
+                + "\"sdk\":30,\"abi\":\"armeabi-v7a\"}";
+        PluginManifest.DeviceTarget ow2 = new PluginManifest.DeviceTarget(
+                "OW20W1", "OW20W1_11_A.92", 27, "armeabi-v7a");
+        PluginManifest.DeviceTarget ow3p = new PluginManifest.DeviceTarget(
+                "OWW211", "OWW211_11_A.142", 30, "armeabi-v7a");
+
+        PluginManifest singleOw2 = PluginManifest.parse(manifest("com.example.ow2", 1));
+        equal(1, singleOw2.devices.size(), "single OW2 device count");
+        check(singleOw2.supportsDevice(ow2), "single OW2 supports OW2");
+        check(!singleOw2.supportsDevice(ow3p), "single OW2 rejects OW3P");
+        equal("OW20W1 / A.92", singleOw2.supportedDevicesLabel(), "single OW2 label");
+
+        PluginManifest singleOw3p = PluginManifest.parse(
+                manifest("com.example.ow3p", 1).replace(ow2Json, ow3pJson));
+        equal(1, singleOw3p.devices.size(), "single OW3P device count");
+        check(singleOw3p.supportsDevice(ow3p), "single OW3P supports OW3P");
+        check(!singleOw3p.supportsDevice(ow2), "single OW3P rejects OW2");
+        equal("OWW211 / A.142", singleOw3p.supportedDevicesLabel(), "single OW3P label");
+
+        String dualJson = manifest("com.example.dual", 1).replace(
+                "\"device\":" + ow2Json,
+                "\"devices\":[" + ow2Json + "," + ow3pJson + "]");
+        PluginManifest dual = PluginManifest.parse(dualJson);
+        equal(2, dual.devices.size(), "dual devices count");
+        check(dual.supportsDevice(ow2) && dual.supportsDevice(ow3p), "dual supports OW2 and OW3P");
+        check(dual.supportedDevicesLabel().contains("OW20W1 / A.92")
+                && dual.supportedDevicesLabel().contains("OWW211 / A.142"), "dual label includes both");
+        check(!dual.supportsDevice("OWW211", "OWW211_11_A.143", 30, "armeabi-v7a"),
+                "dual rejects other firmware");
+        check(!dual.supportsDevice("OWW211", "OWW211_11_A.142", 29, "armeabi-v7a"),
+                "dual rejects other sdk");
+        check(!dual.supportsDevice("OWW211", "OWW211_11_A.142", 30, "arm64-v8a"),
+                "dual rejects other abi");
+
+        String transitionJson = manifest("com.example.transition", 1).replace(
+                "\"device\":" + ow2Json,
+                "\"device\":" + ow2Json + ",\"devices\":[" + ow2Json + "," + ow3pJson + "]");
+        PluginManifest transition = PluginManifest.parse(transitionJson);
+        equal(2, transition.devices.size(), "transition dual write does not duplicate");
+
+        expect(UnsupportedOperationException.class,
+                () -> dual.devices.add(ow2), "devices list is immutable");
+        try {
+            singleOw2.requireCompatibleDevice(ow3p);
+            throw new AssertionError("requireCompatibleDevice should fail on mismatch");
+        } catch (IOException expected) {
+            String msg = expected.getMessage() == null ? "" : expected.getMessage();
+            check(msg.contains("OW20W1") && msg.contains("OWW211"),
+                    "mismatch message names supported and current devices: " + msg);
+        }
+
+        ArrayList<String> invalidDevices = new ArrayList<>();
+        invalidDevices.add(manifest("com.example.none", 1).replace(
+                "\"device\":" + ow2Json + ",", ""));
+        invalidDevices.add(manifest("com.example.empty", 1).replace(
+                "\"device\":" + ow2Json, "\"devices\":[]"));
+        invalidDevices.add(manifest("com.example.obj", 1).replace(
+                "\"device\":" + ow2Json, "\"devices\":" + ow2Json));
+        invalidDevices.add(manifest("com.example.str", 1).replace(
+                "\"device\":" + ow2Json, "\"devices\":\"OW20W1\""));
+        StringBuilder nine = new StringBuilder("[");
+        for (int i = 0; i < 9; i++) {
+            if (i > 0) nine.append(',');
+            nine.append(ow2Json);
+        }
+        nine.append(']');
+        invalidDevices.add(manifest("com.example.nine", 1).replace(
+                "\"device\":" + ow2Json, "\"devices\":" + nine));
+        invalidDevices.add(manifest("com.example.dup", 1).replace(
+                "\"device\":" + ow2Json, "\"devices\":[" + ow2Json + "," + ow2Json + "]"));
+        invalidDevices.add(manifest("com.example.baditem", 1).replace(
+                "\"device\":" + ow2Json,
+                "\"devices\":[" + ow2Json + "," + ow3pJson.replace("A.142", "A.143") + "]"));
+        invalidDevices.add(manifest("com.example.extra", 1).replace(
+                "\"device\":" + ow2Json,
+                "\"devices\":[" + ow2Json.replace("\"abi\":\"armeabi-v7a\"", "\"abi\":\"armeabi-v7a\",\"extra\":1") + "]"));
+        invalidDevices.add(manifest("com.example.mismatch", 1).replace(
+                "\"device\":" + ow2Json,
+                "\"device\":" + ow3pJson + ",\"devices\":[" + ow2Json + "]"));
+        int badIdx = 0;
+        for (String bad : invalidDevices) {
+            final int current = ++badIdx;
+            expect(IOException.class, () -> PluginManifest.parse(bad),
+                    "invalid device/devices case " + current);
+        }
+        finish("manifest device contracts");
     }
 
     private static void manifestRejections() throws Exception {

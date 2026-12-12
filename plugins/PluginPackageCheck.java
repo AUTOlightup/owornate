@@ -15,7 +15,8 @@ final class PluginPackageCheck {
             PluginRepository.Pending pending = repository.stage(Files.newInputStream(Paths.get(args[0])));
             PluginManifest manifest = pending.manifest;
             System.out.println("VALID: " + manifest.id + " " + manifest.versionName
-                    + " (" + manifest.versionCode + ") " + manifest.runtime);
+                    + " (" + manifest.versionCode + ") " + manifest.runtime
+                    + " [" + manifest.supportedDevicesLabel() + "]");
             System.out.println("Package structure and manifest only; plugin code was not executed.");
         } finally {
             Path[] cleanup;

@@ -4,17 +4,25 @@
   "permissions": [
     "root"
   ],
-  "device": {
-    "model": "OW20W1",
-    "firmware": "OW20W1_11_A.92",
-    "sdk": 27,
-    "abi": "armeabi-v7a"
-  },
+  "devices": [
+    {
+      "model": "OW20W1",
+      "firmware": "OW20W1_11_A.92",
+      "sdk": 27,
+      "abi": "armeabi-v7a"
+    },
+    {
+      "model": "OWW211",
+      "firmware": "OWW211_11_A.142",
+      "sdk": 30,
+      "abi": "armeabi-v7a"
+    }
+  ],
   "id": "dev.owornate.monet",
   "name": "莫奈取色",
   "description": "控制中心动态取色与连续圆角",
-  "versionName": "1.1.2",
-  "versionCode": 4,
+  "versionName": "1.1.3",
+  "versionCode": 5,
   "settings": [],
   "nativeSettings": [
     {

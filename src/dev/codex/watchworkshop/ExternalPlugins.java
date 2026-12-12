@@ -32,6 +32,10 @@ final class ExternalPlugins {
         synchronized (RuntimeSupport.LOCK) {
             PluginRepository repository = repository(context);
             PluginManifest manifest = repository.load(id);
+            if (manifest != null && ("enable".equals(action)
+                    || "configure".equals(action) || "operate".equals(action))) {
+                manifest.requireCompatibleDevice(CurrentDevice.detect());
+            }
             if (AppHooks.handles(manifest) && !action.equals("status")) {
                 if (action.equals("disable") || action.equals("uninstall"))
                     context.getSharedPreferences("plugin_restore", 0).edit().remove(id + ".error").apply();
@@ -63,6 +67,8 @@ final class ExternalPlugins {
     static String configure(Context context, String id, String json) throws Exception {
         synchronized (RuntimeSupport.LOCK) {
             PluginRepository repository = repository(context);
+            PluginManifest manifest = repository.load(id);
+            if (manifest != null) manifest.requireCompatibleDevice(CurrentDevice.detect());
             return session(context, repository, runner -> runner.configure(id, json));
         }
     }
@@ -71,6 +77,8 @@ final class ExternalPlugins {
     static String operate(Context context, String id, String operation) throws Exception {
         synchronized (RuntimeSupport.LOCK) {
             PluginRepository repository = repository(context);
+            PluginManifest manifest = repository.load(id);
+            if (manifest != null) manifest.requireCompatibleDevice(CurrentDevice.detect());
             return session(context, repository, runner -> runner.operate(id, operation));
         }
     }
@@ -104,6 +112,7 @@ final class ExternalPlugins {
     private static PluginManifest importVerified(Context context, PluginRepository.Pending pending) throws Exception {
         synchronized (RuntimeSupport.LOCK) {
             PluginRepository repository = repository(context);
+            pending.manifest.requireCompatibleDevice(CurrentDevice.detect());
             PluginManifest current = repository.load(pending.manifest.id);
             if (current == null) return repository.install(pending);
             repository.upgradeFrom(pending);

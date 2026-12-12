@@ -26,6 +26,7 @@ import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 /** End-to-end importPackage checks using the production importer, runner, and repository. */
@@ -66,6 +67,7 @@ final class PluginUpgradeIntegrationTest {
             runGroup("launcher " + feature + " upgrades without device", () ->
                     launcherUpgradeSkipsDevice(feature));
         }
+        runGroup("device compatibility gates", PluginUpgradeIntegrationTest::deviceCompatibilityGates);
 
         System.out.println("PluginUpgradeIntegrationTest: " + cases + " cases, "
                 + checks + " checks, " + failures.size() + " failed groups");
@@ -307,6 +309,128 @@ final class PluginUpgradeIntegrationTest {
             check(command.contains("\"state\":\"unavailable\""), "withdraw explicit unavailable");
             equal(rollback ? 1 : 2, repository.load(old.id).versionCode, "package state correct");
         }
+    }
+
+    private static void deviceCompatibilityGates() throws Exception {
+        PluginManifest.DeviceTarget ow2 = new PluginManifest.DeviceTarget(
+                "OW20W1", "OW20W1_11_A.92", 27, "armeabi-v7a");
+        PluginManifest.DeviceTarget ow3p = new PluginManifest.DeviceTarget(
+                "OWW211", "OWW211_11_A.142", 30, "armeabi-v7a");
+        byte[] ow2OnlyPkg = packageBytesWithDeviceMode(shellFixture(), 1, "ow2");
+        byte[] ow3pOnlyPkg = packageBytesWithDeviceMode(shellFixture(), 1, "ow3p");
+        byte[] dualPkg = packageBytesWithDeviceMode(shellFixture(), 1, "dual");
+
+        try {
+            CurrentDevice.setForTest(ow3p);
+            Context ctxOw3p = newCase("device-gate-ow3p");
+            PluginRepository repoOw3p = ExternalPlugins.repository(ctxOw3p);
+
+            PluginRepository.Pending ow2Pending = repoOw3p.stage(new ByteArrayInputStream(ow2OnlyPkg));
+            PluginImportState.Preview ow2Preview = PluginImportState.inspectPending(
+                    repoOw3p, ow2Pending, CurrentDevice.detect());
+            check(!ow2Preview.upgradeProblem.isEmpty(), "OW3P preview flags OW2-only package");
+            expectIOException("OW3P rejects OW2-only import", "OWW211", () ->
+                    ExternalPlugins.importPackage(ctxOw3p, ow2Pending));
+            repoOw3p.cancel(ow2Pending);
+            check(repoOw3p.load(SHELL_ID) == null, "rejected OW2-only package not installed");
+
+            PluginRepository.Pending dualPending = repoOw3p.stage(new ByteArrayInputStream(dualPkg));
+            PluginImportState.Preview dualPreview = PluginImportState.inspectPending(
+                    repoOw3p, dualPending, CurrentDevice.detect());
+            equal("", dualPreview.upgradeProblem, "OW3P preview accepts dual package");
+            PluginManifest installedDual = ExternalPlugins.importPackage(ctxOw3p, dualPending);
+            equal(2, installedDual.devices.size(), "installed dual manifest retains 2 targets");
+
+            // Simulate a mismatched package already present in private storage: enable blocked, disable/uninstall allowed.
+            Context ctxMismatched = newCase("device-gate-mismatched-run");
+            PluginRepository repoMismatched = ExternalPlugins.repository(ctxMismatched);
+            CurrentDevice.setForTest(ow2);
+            PluginRepository.Pending stagedOnOw2 = repoMismatched.stage(new ByteArrayInputStream(ow2OnlyPkg));
+            ExternalPlugins.importPackage(ctxMismatched, stagedOnOw2);
+            CurrentDevice.setForTest(ow3p);
+
+            expectIOException("OW3P blocks enable on OW2-only package", "OWW211", () ->
+                    ExternalPlugins.run(ctxMismatched, SHELL_ID, "enable", null));
+            FakeDevice fake = new FakeDevice();
+            for (int i = 0; i < 5; i++) fake.reply(0, DISABLED);
+            RootShell.setInjectedSession(fake);
+            try {
+                check(!ExternalPlugins.run(ctxMismatched, SHELL_ID, "disable", null),
+                        "OW3P allows disable on mismatched package");
+                check(!ExternalPlugins.run(ctxMismatched, SHELL_ID, "uninstall", null),
+                        "OW3P allows uninstall on mismatched package");
+            } finally {
+                RootShell.clearInjectedSession();
+            }
+
+            // Simulate OW2 device: accepts OW2-only and dual, rejects OW3P-only.
+            CurrentDevice.setForTest(ow2);
+            Context ctxOw2 = newCase("device-gate-ow2");
+            PluginRepository repoOw2 = ExternalPlugins.repository(ctxOw2);
+
+            PluginRepository.Pending ow3pPending = repoOw2.stage(new ByteArrayInputStream(ow3pOnlyPkg));
+            PluginImportState.Preview ow3pPreview = PluginImportState.inspectPending(
+                    repoOw2, ow3pPending, CurrentDevice.detect());
+            check(!ow3pPreview.upgradeProblem.isEmpty(), "OW2 preview flags OW3P-only package");
+            expectIOException("OW2 rejects OW3P-only import", "OW20W1", () ->
+                    ExternalPlugins.importPackage(ctxOw2, ow3pPending));
+            repoOw2.cancel(ow3pPending);
+
+            PluginRepository.Pending ow2Ok = repoOw2.stage(new ByteArrayInputStream(ow2OnlyPkg));
+            ExternalPlugins.importPackage(ctxOw2, ow2Ok);
+            check(repoOw2.load(SHELL_ID) != null, "OW2 imports OW2-only package");
+
+            Context ctxOw2Dual = newCase("device-gate-ow2-dual");
+            PluginRepository repoOw2Dual = ExternalPlugins.repository(ctxOw2Dual);
+            PluginRepository.Pending dualOk = repoOw2Dual.stage(new ByteArrayInputStream(dualPkg));
+            ExternalPlugins.importPackage(ctxOw2Dual, dualOk);
+            equal(2, repoOw2Dual.load(SHELL_ID).devices.size(), "OW2 imports dual package");
+        } finally {
+            CurrentDevice.setForTest(null);
+            RootShell.clearInjectedSession();
+        }
+        check(CurrentDevice.detect() == null, "CurrentDevice reset to null on desktop JVM");
+    }
+
+    private static byte[] packageBytesWithDeviceMode(Path directory, int version, String mode)
+            throws Exception {
+        Path manifestFile = directory.resolve("plugin.json");
+        JSONObject manifest = new JSONObject(new String(Files.readAllBytes(manifestFile),
+                StandardCharsets.UTF_8));
+        manifest.put("versionCode", version);
+        manifest.put("versionName", version + ".0.0");
+        JSONObject ow2 = new JSONObject()
+                .put("model", "OW20W1")
+                .put("firmware", "OW20W1_11_A.92")
+                .put("sdk", 27)
+                .put("abi", "armeabi-v7a");
+        JSONObject ow3p = new JSONObject()
+                .put("model", "OWW211")
+                .put("firmware", "OWW211_11_A.142")
+                .put("sdk", 30)
+                .put("abi", "armeabi-v7a");
+        manifest.remove("device");
+        manifest.remove("devices");
+        if ("ow2".equals(mode)) {
+            manifest.put("device", ow2);
+        } else if ("ow3p".equals(mode)) {
+            manifest.put("device", ow3p);
+        } else {
+            manifest.put("devices", new JSONArray().put(ow2).put(ow3p));
+        }
+
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(bytes)) {
+            writeEntry(zip, "plugin.json",
+                    manifest.toString(2).getBytes(StandardCharsets.UTF_8));
+            for (String name : Arrays.asList("plugin.sh", "hook.js", "theme.jar")) {
+                Path file = directory.resolve(name);
+                if (Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
+                    writeEntry(zip, name, Files.readAllBytes(file));
+                }
+            }
+        }
+        return bytes.toByteArray();
     }
 
     private static byte[] pagePackage(int version, boolean publisher) throws Exception {

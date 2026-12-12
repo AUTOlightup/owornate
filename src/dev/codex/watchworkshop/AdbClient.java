@@ -11,6 +11,9 @@ import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.security.PrivateKey;
 import java.security.Signature;
+import java.util.Arrays;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 
 /**
  * 最小 ADB 客户端。
@@ -50,6 +53,12 @@ final class AdbClient implements Closeable {
     private final OutputStream out;
     private final PrivateKey key;
     private final String publicKeyLine;
+    private final Process suProcess;
+    private final LinkedBlockingQueue<byte[]> suChunks;
+    private final Thread suReader;
+    private byte[] suPending = new byte[0];
+    private volatile boolean suBroken = false;
+    private static final byte[] SU_EOF = new byte[0];
     private int exitCode = -1;
     private int nextLocalId = 1;
 
@@ -59,6 +68,60 @@ final class AdbClient implements Closeable {
         this.out = socket.getOutputStream();
         this.key = key;
         this.publicKeyLine = publicKeyLine;
+        this.suProcess = null;
+        this.suChunks = null;
+        this.suReader = null;
+    }
+
+    private AdbClient(Process suProcess) {
+        this.socket = null;
+        this.key = null;
+        this.publicKeyLine = null;
+        this.suProcess = suProcess;
+        this.in = suProcess.getInputStream();
+        this.out = suProcess.getOutputStream();
+        this.suChunks = new LinkedBlockingQueue<>();
+        this.suReader = new Thread(() -> {
+            byte[] buf = new byte[4096];
+            try {
+                int n;
+                while ((n = in.read(buf)) >= 0) {
+                    if (n > 0) suChunks.offer(Arrays.copyOf(buf, n));
+                }
+            } catch (IOException ignored) {
+            } finally {
+                suChunks.offer(SU_EOF);
+            }
+        }, "workshop-su-reader");
+        this.suReader.setDaemon(true);
+        this.suReader.start();
+    }
+
+    static AdbClient openProcess(String... command) throws IOException {
+        Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
+        return new AdbClient(process);
+    }
+
+    static AdbClient openSu(String suBinary, int handshakeTimeoutMs) throws IOException {
+        AdbClient client = openProcess(suBinary);
+        try {
+            String uid = client.shell("id -u", Math.max(handshakeTimeoutMs, 5_000)).trim();
+            String lastLine = "";
+            for (String line : uid.split("\\r?\\n")) {
+                String trimmed = line.trim();
+                if (!trimmed.isEmpty()) lastLine = trimmed;
+            }
+            if (client.exitCode() != 0 || !"0".equals(lastLine)) {
+                throw new IOException("su 未返回 root 权限：" + uid);
+            }
+            return client;
+        } catch (IOException e) {
+            client.close();
+            throw e;
+        } catch (RuntimeException e) {
+            client.close();
+            throw e;
+        }
     }
 
     static AdbClient open(int connectTimeoutMs, int readTimeoutMs, PrivateKey key, String publicKeyLine)
@@ -87,6 +150,14 @@ final class AdbClient implements Closeable {
         return client;
     }
 
+    boolean isSuBroken() {
+        return suBroken;
+    }
+
+    boolean isSuAlive() {
+        return suProcess != null && !suBroken && suProcess.isAlive();
+    }
+
     int exitCode() {
         return exitCode;
     }
@@ -99,6 +170,7 @@ final class AdbClient implements Closeable {
      * 等待只受 totalTimeoutMs 约束：命令中途安静几秒（比如重启 Launcher 后等待加载）不算超时。
      */
     String shell(String command, long totalTimeoutMs) throws IOException {
+        if (suProcess != null) return shellSu(command, totalTimeoutMs);
         String wrapped = "(" + command + "); echo \"" + RC_MARKER + "$?\"";
         int local = nextLocalId++;
         int remote = 0;
@@ -138,8 +210,115 @@ final class AdbClient implements Closeable {
         }
     }
 
+    private String shellSu(String command, long totalTimeoutMs) throws IOException {
+        int local = nextLocalId++;
+        String marker = "__WORKSHOP_SU_" + local + "_RC=";
+        byte[] markerBytes = marker.getBytes("UTF-8");
+        exitCode = -1;
+        String wrapped = "(\n" + command + "\n)\nprintf '\\n" + marker + "%s\\n' \"$?\"\n";
+        try {
+            out.write(wrapped.getBytes("UTF-8"));
+            out.flush();
+        } catch (IOException e) {
+            suBroken = true;
+            throw e;
+        }
+
+        ByteArrayOutputStream stdout = new ByteArrayOutputStream();
+        if (suPending.length > 0) {
+            stdout.write(suPending);
+            suPending = new byte[0];
+        }
+        long deadline = System.currentTimeMillis() + totalTimeoutMs;
+        while (true) {
+            byte[] buf = stdout.toByteArray();
+            int[] match = findSuMarker(buf, markerBytes);
+            if (match != null) {
+                int markerStart = match[0];
+                int rcStart = match[1];
+                int rcEnd = match[2];
+                int lineEnd = match[3];
+                try {
+                    exitCode = Integer.parseInt(new String(buf, rcStart, rcEnd - rcStart, "UTF-8"));
+                } catch (NumberFormatException ignored) {
+                    exitCode = -1;
+                }
+                if (lineEnd < buf.length) {
+                    suPending = Arrays.copyOfRange(buf, lineEnd, buf.length);
+                }
+                int outputEnd = markerStart;
+                if (outputEnd > 0 && buf[outputEnd - 1] == '\n') outputEnd--;
+                if (outputEnd > 0 && buf[outputEnd - 1] == '\r') outputEnd--;
+                return new String(buf, 0, outputEnd, "UTF-8");
+            }
+            long remaining = deadline - System.currentTimeMillis();
+            if (remaining <= 0) {
+                suBroken = true;
+                throw new SocketTimeoutException("su shell timeout");
+            }
+            byte[] chunk;
+            try {
+                chunk = suChunks.poll(remaining, TimeUnit.MILLISECONDS);
+            } catch (InterruptedException e) {
+                suBroken = true;
+                Thread.currentThread().interrupt();
+                throw new IOException("su shell interrupted", e);
+            }
+            if (chunk == null) {
+                suBroken = true;
+                throw new SocketTimeoutException("su shell timeout");
+            }
+            if (chunk == SU_EOF) {
+                suBroken = true;
+                throw new IOException("su 会话已提前结束");
+            }
+            stdout.write(chunk);
+        }
+    }
+
+    private static int[] findSuMarker(byte[] buf, byte[] marker) {
+        int limit = buf.length - marker.length;
+        for (int i = 0; i <= limit; i++) {
+            if (i > 0 && buf[i - 1] != '\n') continue;
+            boolean ok = true;
+            for (int j = 0; j < marker.length; j++) {
+                if (buf[i + j] != marker[j]) {
+                    ok = false;
+                    break;
+                }
+            }
+            if (!ok) continue;
+            int rcStart = i + marker.length;
+            int pos = rcStart;
+            while (pos < buf.length && buf[pos] >= '0' && buf[pos] <= '9') pos++;
+            if (pos == rcStart) continue;
+            int rcEnd = pos;
+            if (pos < buf.length && buf[pos] == '\r') pos++;
+            if (pos < buf.length && buf[pos] == '\n') {
+                return new int[] { i, rcStart, rcEnd, pos + 1 };
+            }
+        }
+        return null;
+    }
+
     @Override
     public void close() {
+        if (suProcess != null) {
+            try {
+                out.write("exit\n".getBytes("UTF-8"));
+                out.flush();
+            } catch (IOException ignored) {}
+            try { out.close(); } catch (IOException ignored) {}
+            try {
+                suProcess.waitFor(500, TimeUnit.MILLISECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            try { in.close(); } catch (IOException ignored) {}
+            if (suProcess.isAlive()) suProcess.destroy();
+            if (suReader != null) suReader.interrupt();
+            return;
+        }
         try { socket.close(); } catch (IOException ignored) {}
     }
 

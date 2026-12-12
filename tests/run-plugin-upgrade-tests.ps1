@@ -46,12 +46,14 @@ $production = @(
     'PluginRepository.java',
     'PluginRunner.java',
     'PluginImportState.java',
+    'CurrentDevice.java',
     'ExternalPlugins.java', 'AppHooks.java', 'RuntimeErrors.java', 'CaptureSettings.java'
 ) | ForEach-Object {
     Join-Path $projectRoot ('src/dev/codex/watchworkshop/' + $_)
 }
 $stubs = @(
     'android/content/Context.java',
+    'android/os/Build.java',
     'dev/codex/watchworkshop/RuntimeSupport.java',
     'dev/codex/watchworkshop/RootShell.java',
     'dev/codex/watchworkshop/AdbClient.java',

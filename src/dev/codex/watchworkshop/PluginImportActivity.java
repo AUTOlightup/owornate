@@ -99,7 +99,7 @@ public final class PluginImportActivity extends WatchActivity {
         Context app = getApplicationContext();
         inBackground(DeviceQueues.LOCAL, () -> {
             String storedImportError = ExternalPlugins.importFailure(app, "", pendingToken);
-            return PluginImportState.load(repository, "", pendingToken, storedImportError);
+            return PluginImportState.load(repository, "", pendingToken, storedImportError, CurrentDevice.detect());
         }, (result, problem) -> {
             busy = false;
             if (problem != null) {
@@ -208,7 +208,7 @@ public final class PluginImportActivity extends WatchActivity {
         inBackground(DeviceQueues.LOCAL, () -> {
             if (pending != null) repository.cancel(pending);
             PluginRepository.Pending staged = repository.stage(source.open());
-            return new Staged(staged, PluginImportState.inspectPending(repository, staged));
+            return new Staged(staged, PluginImportState.inspectPending(repository, staged, CurrentDevice.detect()));
         }, (result, problem) -> {
             busy = false;
             pending = result == null ? null : result.pending;
@@ -249,7 +249,7 @@ public final class PluginImportActivity extends WatchActivity {
 
     private void failedImport(PluginRepository.Pending accepted, Exception failure) {
         inBackground(DeviceQueues.LOCAL,
-                () -> PluginImportState.reconcileFailure(repository, accepted, failure),
+                () -> PluginImportState.reconcileFailure(repository, accepted, failure, CurrentDevice.detect()),
                 (outcome, problem) -> {
             busy = false;
             if (problem != null) {
@@ -312,6 +312,7 @@ public final class PluginImportActivity extends WatchActivity {
                 ui.value("名称", pending.manifest.name);
                 ui.value("版本", pending.manifest.versionName);
                 ui.value("ID", pending.manifest.id);
+                ui.value("适配", pending.manifest.supportedDevicesLabel());
                 if (pendingPrevious != null) {
                     ui.value("当前", pendingPrevious.versionName);
                     ui.note(pending.manifest.runtime.equals("launcher-v1")

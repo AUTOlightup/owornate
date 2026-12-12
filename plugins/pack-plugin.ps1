@@ -9,6 +9,10 @@ $directory = (Resolve-Path -LiteralPath $PluginDirectory).Path
 $target = [IO.Path]::GetFullPath($OutputFile)
 if ([IO.Path]::GetExtension($target) -ne '.owo') { throw 'OutputFile must end in .owo' }
 $manifest = Get-Content -LiteralPath (Join-Path $directory 'plugin.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$topKeys = @($manifest.PSObject.Properties.Name)
+if ($topKeys -notcontains 'device' -and $topKeys -notcontains 'devices') {
+    throw 'plugin.json must declare device or devices'
+}
 if ($manifest.PSObject.Properties.Name -contains 'statePublisher') {
     if ($manifest.runtime -ne 'app-v1' -or [string]$manifest.statePublisher -cne 'hide-v1') {
         throw 'statePublisher is app-v1 only and must be exactly hide-v1'

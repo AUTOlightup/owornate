@@ -63,7 +63,15 @@ check_space() {
 scan() { am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file://$1" >/dev/null 2>&1 || true; }
 
 [ "$(id -u)" = 0 ] || fail ROOT_REQUIRED
-[ "$(getprop ro.product.model)" = OW20W1 ] && [ "$(getprop ro.build.display.id)" = OW20W1_11_A.92 ] || fail DEVICE_UNSUPPORTED
+_model=$(getprop ro.product.model)
+_disp=$(getprop ro.build.display.id)
+if [ "$_model" = OW20W1 ] && [ "$_disp" = OW20W1_11_A.92 ]; then
+    :
+elif [ "$_model" = OWW211 ] && [ "$_disp" = OWW211_11_A.142 ]; then
+    :
+else
+    fail DEVICE_UNSUPPORTED
+fi
 umask 077
 case "${1:-}" in
 status) status;;

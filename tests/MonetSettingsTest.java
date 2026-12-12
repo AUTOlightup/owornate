@@ -368,7 +368,7 @@ final class MonetSettingsTest {
         ThemeRuntime.reset();
         PluginManifest installed = importPackage(current, actualPackage);
         equal(MONET, installed.id, "actual package id");
-        equal(4, installed.versionCode, "actual package version");
+        equal(5, installed.versionCode, "actual package version");
         equal(2, installed.nativeSettings.size(), "actual package native settings");
         assertMode(MonetSettings.definition(installed, "mode"), "actual package mode");
         assertCorners(MonetSettings.definition(installed, "corners"),

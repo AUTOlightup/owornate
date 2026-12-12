@@ -80,14 +80,20 @@ setting() {
     allow_off=${OW_SETTING_allow_screen_off:-true}
     case "$allow_off" in true|false) ;; *) fail '息屏配置无效';; esac
 }
+SHIM=/data/local/tmp/watchworkshop-runtime/java-bridge-shim.js
+injector_version=
 choose_injector() {
     for candidate in /data/local/tmp/watchworkshop-runtime/frida-inject /data/local/tmp/watchhide/frida-inject; do
         if [ -x "$candidate" ]; then
             version=$(timeout 1 "$candidate" --version 2>/dev/null || true)
-            if [ "$version" = 16.7.19 ]; then injector="$candidate"; return; fi
+            if [ "$version" = 16.7.19 ]; then injector="$candidate"; injector_version="$version"; return; fi
+            if [ "$version" = 17.31.0 ]; then
+                [ -s "$SHIM" ] || fail 'Frida 17 缺少 java-bridge-shim.js'
+                injector="$candidate"; injector_version="$version"; return
+            fi
         fi
     done
-    fail '需要现有 Frida 16.7.19 基础环境'
+    fail '需要现有 Frida 16.7.19 或 17.31.0 基础环境'
 }
 status() {
     if probe; then
@@ -104,7 +110,11 @@ enable_core() {
     if ! probe; then
         process_identity || fail 'NFC 服务未运行'
         choose_injector
-        emit_payload > "$PAYLOAD"
+        if [ "$injector_version" = 17.31.0 ]; then
+            { cat "$SHIM"; printf '\n;\n'; emit_payload; } > "$PAYLOAD"
+        else
+            emit_payload > "$PAYLOAD"
+        fi
         chmod 600 "$PAYLOAD"
         # Mark before attachment; timeout never authorizes a second attachment.
         printf '%s\n' "$identity" > "$ATTEMPT.next"
@@ -114,10 +124,16 @@ enable_core() {
             mv "$LEGACY/injected-pid.next" "$LEGACY/injected-pid"
         fi
         rm -f "$STATE"
-        timeout -k 1 8 "$injector" -p "$pid" -s "$PAYLOAD" -e > "$OW_PLUGIN_DATA/inject.log" 2>&1 || true
+        inject_timeout=8
+        ready_polls=8
+        if [ "$injector_version" = 17.31.0 ]; then
+            inject_timeout=20
+            ready_polls=30
+        fi
+        timeout -k 1 "$inject_timeout" "$injector" -p "$pid" -s "$PAYLOAD" -e > "$OW_PLUGIN_DATA/inject.log" 2>&1 || true
         count=0
         until read_state; do
-            [ "$count" -lt 8 ] || fail 'NFC Hook 尚未就绪，已保留注入记录，请刷新状态'
+            [ "$count" -lt "$ready_polls" ] || fail 'NFC Hook 尚未就绪，已保留注入记录，请刷新状态'
             kill -0 "$pid" 2>/dev/null || fail 'NFC 进程已退出，请刷新状态'
             count=$((count+1)); sleep 0.15
         done

@@ -17,6 +17,27 @@ const NFC = 'e.e.c.b.u.f.a.Q';
 let checks = 0;
 function ok(condition, label) { assert.ok(condition, label); checks++; }
 function eq(actual, expected, label) { assert.deepEqual(actual, expected, label); checks++; }
+function assertSpecShape(ow2Spec, ow3pSpec, label) {
+  const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+  assert.ok(isObj(ow2Spec) && isObj(ow3pSpec), label + ': specs must be objects');
+  const ow2Keys = Object.keys(ow2Spec).sort();
+  const ow3pKeys = Object.keys(ow3pSpec).sort();
+  assert.deepEqual(ow2Keys, ow3pKeys, label + ': key sets must match');
+  for (const key of ow2Keys) {
+    const a = ow2Spec[key], b = ow3pSpec[key], sub = label + '.' + key;
+    if (a === null || b === null) continue;
+    if (Array.isArray(a) || Array.isArray(b)) {
+      assert.ok(Array.isArray(a) && Array.isArray(b), sub + ': array mismatch');
+      continue;
+    }
+    if (typeof a === 'object' || typeof b === 'object') {
+      assertSpecShape(a, b, sub);
+    } else {
+      assert.equal(typeof a, typeof b, sub + ': primitive type mismatch');
+    }
+  }
+  checks++;
+}
 
 function config(fields) {
   return JSON.stringify(Object.assign({ schema: 1, rev: 'aaaaaaaaaaaa', apps: [], tiles: [],
@@ -112,11 +133,13 @@ function fixture(options) {
     v.isClickable = () => v.clickable;
     v.isLongClickable = () => v.longClickable;
     v.setVisibility = x => { v.visibility = x; };
+    v.getVisibility = () => v.visibility;
     v.getParent = () => v.parent;
     v.getLayoutParams = () => null;
     v.getTag = () => v.tag === undefined ? null : v.tag;
     v.getChildCount = () => v.children.length;
     v.getChildAt = i => v.children[i];
+    v.indexOfChild = c => v.children.indexOf(c);
     v.tap = () => v.mListenerInfo && v.mListenerInfo.mOnClickListener && v.mListenerInfo.mOnClickListener.onClick(v);
     v.press = () => v.mListenerInfo && v.mListenerInfo.mOnLongClickListener && v.mListenerInfo.mOnLongClickListener.onLongClick(v);
     return v;
@@ -163,11 +186,18 @@ function fixture(options) {
   klass('e.e.c.b.u.h.H', { onMeasure: { 'int,int': function () {} } });
   klass('e.e.c.b.u.h.J', { onMeasure: { 'int,int': function () {} } });
   klass('e.e.c.b.u.e.b', { a: { 'android.view.View': function () {}, 'android.view.View,java.util.ArrayList': function (v, list) { list.push(v); } } });
-  const mobile = view('mobile'), wifi = view('wifi');
+  const phone = view('phone'), air = view('air'), mobile = view('mobile'), gps = view('gps'), wifi = view('wifi');
   const net = object('com.heytap.wearable.launcher.statusbar.view.NetSignalView', { a: mobile, g: wifi });
-  net.children = [mobile, wifi]; mobile.parent = net; wifi.parent = net;
+  net.children = [phone, air, mobile, gps, wifi];
+  net.children.forEach(c => { c.parent = net; });
+  net.getChildCount = () => net.children.length;
+  net.indexOfChild = c => net.children.indexOf(c);
   net.removeView = v => { net.children = net.children.filter(x => x !== v); v.parent = null; };
-  net.addView = (v, index) => { net.children.splice(index, 0, v); v.parent = net; };
+  net.addView = (v, index) => {
+    if (index < 0 || index > net.children.length) throw new RangeError('IndexOutOfBounds: ' + index);
+    net.children.splice(index, 0, v);
+    v.parent = net;
+  };
   instances.set('com.heytap.wearable.launcher.statusbar.view.NetSignalView', [net]);
   klass('com.heytap.wearable.launcher.statusbar.view.NetSignalView', {
     a: { 'android.view.View,int': function (v, vis) { v.setVisibility(vis); } },
@@ -328,6 +358,8 @@ function fixture(options) {
 // ---- pure parts ----------------------------------------------------------------------------
 {
   const { api } = fixture();
+  assertSpecShape(api.SPECS.ow2, api.SPECS.ow3p, 'hide/launcher SPECS');
+  eq(api.detectProfile(), 'ow2', 'detectProfile defaults to ow2 without OWW211 model');
   const defaults = api.parseConfig(null);
   eq([defaults.triggerTile, defaults.gesture, defaults.hideNetworkStatus, defaults.hideNetworkSettings],
     ['nfc', 'single', true, true], 'defaults when no configuration is published');
@@ -531,5 +563,144 @@ function fixture(options) {
   const h = fixture({config:config({})});
   h.request('00000001:hide');
   eq(h.settings.get(requestKey), undefined, 'default option does not clear');
+}
+
+// ---- OW3P (OWW211) tile refresh, NetSignalView bounds & non-blind restore -----------------
+{
+  const events = [], settings = new Map(), files = new Map(), observers = [];
+  const view = (label) => ({
+    label, parent: null, visibility: 8, children: [], mListenerInfo: null, clickable: false, longClickable: false,
+    getContentDescription: () => label, findViewById(id) { return this.children.find(c => c.id === id) || null; }, getParent() { return this.parent; },
+    getLayoutParams: () => null, getVisibility() { return this.visibility; }, setVisibility(v) { this.visibility = v; },
+    setClickable(c) { this.clickable = c; }, setLongClickable(c) { this.longClickable = c; },
+    isClickable() { return this.clickable; }, isLongClickable() { return this.longClickable; },
+    getChildCount() { return this.children.length; }, getChildAt(i) { return this.children[i]; },
+    indexOfChild(c) { return this.children.indexOf(c); },
+    setOnClickListener(l) { this.mListenerInfo = this.mListenerInfo || {}; this.mListenerInfo.mOnClickListener = l; this.clickable = true; },
+    setOnLongClickListener(l) { this.mListenerInfo = this.mListenerInfo || {}; this.mListenerInfo.mOnLongClickListener = l; this.longClickable = true; },
+    getClass: () => ({ getName: () => 'android.view.View', getSuperclass: () => null, getDeclaredField: () => ({ setAccessible() {}, get: o => o.mListenerInfo }) }),
+    equals(o) { return o === this; }
+  });
+  function wrapObj(name, fields) {
+    const o = Object.assign({}, fields);
+    o.getClass = () => ({ getName: () => name, getSuperclass: () => null, getDeclaredField: k => ({ setAccessible() {}, get: t => t[k] }) });
+    o.equals = x => x === o;
+    return o;
+  }
+  function makeMethod(native) {
+    let impl = null;
+    const m = function (...a) { return native.apply(this, a); };
+    Object.defineProperty(m, 'implementation', { get: () => impl, set: fn => { impl = fn; } });
+    return m;
+  }
+  const classes = new Map();
+  function defCls(name, members) {
+    const w = { $name: name, class: { isInstance: () => false } };
+    Object.keys(members || {}).forEach(k => {
+      const t = {};
+      Object.keys(members[k]).forEach(sig => { t[sig] = makeMethod(members[k][sig]); });
+      w[k] = { overload: (...args) => t[args.join(',')] };
+      w['$' + k] = t;
+    });
+    classes.set(name, w);
+    return w;
+  }
+  const img = view('NFC'); img.id = 7;
+  const content = view(); content.children.push(img);
+  const nfcTile = wrapObj('k5.s', { a: { intValue: () => 5 }, d: content });
+  nfcTile.f0 = () => events.push('f0');
+  nfcTile.g0 = () => events.push('g0');
+  nfcTile.m = () => 'nfc';
+  const p1 = wrapObj('m5.j', { h: new FakeList([nfcTile]), views: [content], removeView() {}, addView() {}, requestLayout() {}, invalidate() {}, getChildCount: () => 1 });
+  const p2 = wrapObj('m5.l', { h: new FakeList(), views: [], removeView() {}, addView() {}, requestLayout() {}, invalidate() {}, getChildCount: () => 0 });
+  const g = wrapObj('m5.h', { d: new FakeList([p1, p2]), mPresenter: wrapObj('i5.b', { c: new FakeList([nfcTile]) }) });
+  const phone = view('phone'), mobile = view('mobile'), wifi = view('wifi');
+  mobile.visibility = 8; // e.g., airplane mode or no eSIM before hiding
+  const net = wrapObj('com.heytap.wearable.launcher.statusbar.view.NetSignalView', { a: mobile, g: wifi });
+  // Only 3 children (indices 0,1,2) so hardcoded index 4 would throw without safe index tracking.
+  net.children = [phone, mobile, wifi];
+  net.children.forEach(c => { c.parent = net; });
+  net.getChildCount = () => net.children.length;
+  net.indexOfChild = c => net.children.indexOf(c);
+  net.removeView = v => { net.children = net.children.filter(x => x !== v); v.parent = null; };
+  net.addView = (v, idx) => {
+    if (idx < 0 || idx > net.children.length) throw new RangeError('IndexOutOfBounds: ' + idx);
+    net.children.splice(idx, 0, v); v.parent = net;
+  };
+  const appsView = wrapObj('com.heytap.wearable.launcher.allapps.view.AllAppsContainerView', { mPresenter: wrapObj('y2.a', { b: () => {} }) });
+  defCls('android.os.Build', {});
+  classes.get('android.os.Build').MODEL = { value: 'OWW211' };
+  defCls('m5.h', {});
+  defCls('m5.j', { onMeasure: { 'int,int': () => {} } });
+  defCls('m5.l', { onMeasure: { 'int,int': () => {} } });
+  defCls('i5.b', {
+    a: { 'java.util.concurrent.CopyOnWriteArrayList,m5.h,java.lang.String,int,int': () => {} },
+    i: { 'android.view.View,java.util.ArrayList': () => {} }
+  });
+  defCls('com.heytap.wearable.launcher.allapps.view.AllAppsContainerView', { onLoadInstalledApp: { 'java.util.List,boolean,java.lang.String': () => {} } });
+  defCls('y2.a', { b: { '': () => {} } });
+  defCls('com.heytap.wearable.launcher.statusbar.view.NetSignalView', {
+    g: { 'android.view.View,int': (v, vis) => v.setVisibility(vis) },
+    f: { '': () => events.push('net-f') },
+    c: { '': () => { events.push('net-c'); mobile.setVisibility(8); } },
+    onAttachedToWindow: { '': () => {} }
+  });
+  defCls('com.heytap.wearable.launcher.statusbar.view.StatusPanelView', {});
+  defCls('j5.h', {});
+  defCls('k5.s', {});
+  const View = defCls('android.view.View');
+  View.class = { isInstance: () => false, getDeclaredField: () => ({ setAccessible: () => {}, get: v => v.mListenerInfo }) };
+  defCls('android.view.ViewGroup'); defCls('android.widget.TextView'); defCls('java.lang.Integer');
+  defCls('android.util.Log').i = () => {};
+  classes.set('java.util.ArrayList', { $new: () => new FakeList([g, net, appsView]) });
+  defCls('java.util.concurrent.CopyOnWriteArrayList');
+  defCls('android.view.View$OnClickListener'); defCls('android.view.View$OnLongClickListener');
+  defCls('android.database.ContentObserver');
+  classes.set('android.os.Handler', { $new: () => ({}) });
+  classes.set('android.os.Looper', { getMainLooper: () => ({}) });
+  classes.set('android.os.Process', { myPid: () => 1234 });
+  classes.set('android.view.WindowManagerGlobal', { getInstance: () => wrapObj('WMG', { mViews: new FakeList([g, net, appsView]) }) });
+  classes.set('android.provider.Settings$System', {
+    getString: { overload: () => ({ call: (_s, _r, k) => settings.get(k) ?? null }) },
+    putString: { overload: () => ({ call: (_s, _r, k, v) => { settings.set(k, v); observers.filter(o => o.uri === 'uri:' + k).forEach(o => o.observer.onChange(false)); return true; } }) },
+    getUriFor: k => 'uri:' + k
+  });
+  const Java = {
+    perform: fn => fn(),
+    use: n => classes.get(n),
+    cast: v => v, retain: v => v,
+    choose() { throw new Error('Java.choose must not run on OW3P'); },
+    scheduleOnMainThread: fn => fn(),
+    registerClass: spec => ({ $new: () => Object.assign(wrapObj(spec.name, {}), Object.fromEntries(Object.entries(spec.methods).filter(([k]) => k !== '$init').map(([k, v]) => [k, typeof v === 'function' ? v : v.implementation]))) })
+  };
+  let now = 1000;
+  let exposed = null;
+  const sandbox = vm.createContext({
+    Java, Date: { now: () => now },
+    setTimeout: (fn) => { fn(); return 1; }, clearTimeout() {},
+    __owTestProfile: 'ow3p'
+  });
+  try {
+    vm.runInContext('(function(plugin){\n' + source + '\n})', sandbox)({
+      id: ID,
+      context: {
+        getContentResolver: () => ({ registerContentObserver: { overload: () => ({ call: (_r, uri, _d, o) => observers.push({ uri, observer: o }) }) } }),
+        getPackageManager: () => ({ getApplicationInfo() {} }),
+        getResources: () => ({ getIdentifier: (n, t) => n === 'tile_image' && t === 'id' ? 7 : 0 })
+      },
+      expose: v => { exposed = Object.assign(exposed || {}, v); },
+      io: { read: p => files.has(p) ? files.get(p) : null, write: (p, t) => files.set(p, t) }
+    });
+    eq(exposed.detectProfile(), 'ow3p', 'detectProfile honors __owTestProfile=ow3p');
+    img.mListenerInfo.mOnClickListener.onClick(img);
+    ok(events.includes('f0') && !events.includes('g0'), 'OW3P refreshes tile via f0() instead of g0()');
+    ok(mobile.parent === null && wifi.parent === null, 'OW3P detaches mobile and wifi on hide');
+    now += 400;
+    img.mListenerInfo.mOnClickListener.onClick(img);
+    eq(net.children.map(c => c.label), ['phone', 'mobile', 'wifi'], 'OW3P restores mobile/wifi to original indices without IndexOutOfBounds');
+    ok(events.includes('net-c') && mobile.visibility === 8, 'OW3P calls Net.c() and does not force mobile visible');
+  } finally {
+    delete sandbox.__owTestProfile;
+  }
 }
 console.log('hide_launcher_hook_test: OK (' + checks + ' checks)');

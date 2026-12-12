@@ -39,7 +39,7 @@ final class RuntimeErrors {
             return "缺少插件包，请先下载或导入";
         }
         if (code.contains("PLUGIN_INVALID")) return "插件包损坏，请重导";
-        if (code.contains("DEVICE_UNSUPPORTED")) return "仅支持 OW20W1 / A.92";
+        if (code.contains("DEVICE_UNSUPPORTED")) return "仅支持 OW20W1 / A.92 或 OWW211 / A.142";
         return null;
     }
 

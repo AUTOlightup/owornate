@@ -43,7 +43,7 @@ New-Item -ItemType Directory -Path $captureRuntime -Force | Out-Null
 $production = @(
     'PluginManifest.java', 'PluginRepository.java', 'LauncherPlugins.java',
     'ModuleManagement.java', 'ModuleState.java', 'CaptureModuleState.java',
-    'ThemeConfig.java', 'ExternalPlugins.java', 'AppHooks.java', 'RuntimeErrors.java', 'PluginRunner.java', 'CaptureSettings.java'
+    'ThemeConfig.java', 'CurrentDevice.java', 'ExternalPlugins.java', 'AppHooks.java', 'RuntimeErrors.java', 'PluginRunner.java', 'CaptureSettings.java'
 ) | ForEach-Object {
     Join-Path $projectRoot ('src/dev/codex/watchworkshop/' + $_)
 }

@@ -12,6 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 import org.json.JSONArray;
@@ -38,11 +39,11 @@ final class PluginManifest {
     private static final int MAX_CONFIG_ITEMS = 512;
     private static final int MAX_CONFIG_ITEM = 255;
     private static final Set<String> TOP_LEVEL_KEYS = keys(
-            "schemaVersion", "runtime", "permissions", "device", "id", "name",
+            "schemaVersion", "runtime", "permissions", "device", "devices", "id", "name",
             "description", "versionName", "versionCode", "settings", "updateUrl", "nativeSettings", "restoreOnBoot",
             "page", "operations", "targets", "statePublisher");
     private static final Set<String> REQUIRED_TOP_LEVEL_KEYS = keys(
-            "schemaVersion", "runtime", "permissions", "device", "id", "name",
+            "schemaVersion", "runtime", "permissions", "id", "name",
             "description", "versionName", "versionCode", "settings");
     private static final Set<String> DEVICE_KEYS = keys("model", "firmware", "sdk", "abi");
     private static final Set<String> SETTING_KEYS = keys(
@@ -70,6 +71,7 @@ final class PluginManifest {
     private static final Pattern KEY_PATTERN = Pattern.compile("[a-z][a-z0-9_]{0,31}");
     private static final Pattern VALUE_PATTERN = Pattern.compile("[A-Za-z0-9_.-]{1,64}");
 
+    final List<DeviceTarget> devices;
     final String runtime;
     final String id;
     final String name;
@@ -90,6 +92,56 @@ final class PluginManifest {
     /** Optional app-v1 public state capability; empty when absent. */
     final String statePublisher;
 
+    static final class DeviceTarget {
+        final String model;
+        final String firmware;
+        final int sdk;
+        final String abi;
+
+        DeviceTarget(String model, String firmware, int sdk, String abi) {
+            this.model = model == null ? "" : model;
+            this.firmware = firmware == null ? "" : firmware;
+            this.sdk = sdk;
+            this.abi = abi == null ? "" : abi;
+        }
+
+        boolean matches(String model, String firmware, int sdk, String abi) {
+            return model != null && firmware != null && abi != null
+                    && this.model.equals(model)
+                    && this.firmware.equals(firmware)
+                    && this.sdk == sdk
+                    && this.abi.equals(abi);
+        }
+
+        String label() {
+            int sep = firmware.indexOf("_11_");
+            String shortFirmware = sep >= 0 && sep + 4 < firmware.length()
+                    ? firmware.substring(sep + 4) : firmware;
+            return model + " / " + shortFirmware;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            if (this == other) return true;
+            if (!(other instanceof DeviceTarget)) return false;
+            DeviceTarget that = (DeviceTarget) other;
+            return sdk == that.sdk
+                    && model.equals(that.model)
+                    && firmware.equals(that.firmware)
+                    && abi.equals(that.abi);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(model, firmware, sdk, abi);
+        }
+
+        @Override
+        public String toString() {
+            return model + "/" + firmware + "/API" + sdk + "/" + abi;
+        }
+    }
+
     static final class Setting {
         final String key;
         final String title;
@@ -104,10 +156,11 @@ final class PluginManifest {
         }
     }
 
-    private PluginManifest(String runtime, String id, String name, String description,
-            String versionName, int versionCode, String updateUrl, List<Setting> settings,
-            List<Setting> nativeSettings, boolean restoreOnBoot, String pageEntry,
-            List<String> operations, List<String> targets, String statePublisher) {
+    private PluginManifest(List<DeviceTarget> devices, String runtime, String id, String name,
+            String description, String versionName, int versionCode, String updateUrl,
+            List<Setting> settings, List<Setting> nativeSettings, boolean restoreOnBoot,
+            String pageEntry, List<String> operations, List<String> targets, String statePublisher) {
+        this.devices = devices;
         this.runtime = runtime;
         this.id = id;
         this.name = name;
@@ -142,7 +195,7 @@ final class PluginManifest {
             throw invalid("runtime 必须是 shell-v1、launcher-v1 或 app-v1");
         }
         requirePermissions(object);
-        requireDevice(object);
+        List<DeviceTarget> devices = parseDevices(object);
 
         String id = string(object, "id");
         if (SHELL_RUNTIME.equals(runtime) || APP_RUNTIME.equals(runtime)) {
@@ -246,9 +299,40 @@ final class PluginManifest {
                 if (object.has(key)) throw invalid(key + " 仅用于 app-v1 插件");
             }
         }
-        return new PluginManifest(runtime, id, name, description, versionName, versionCode,
+        return new PluginManifest(devices, runtime, id, name, description, versionName, versionCode,
                 updateUrl, Collections.unmodifiableList(settings), Collections.unmodifiableList(nativeSettings), restoreOnBoot,
                 pageEntry, operations, targets, statePublisher);
+    }
+
+    boolean supportsDevice(DeviceTarget actual) {
+        if (actual == null) return false;
+        return supportsDevice(actual.model, actual.firmware, actual.sdk, actual.abi);
+    }
+
+    boolean supportsDevice(String model, String firmware, int sdk, String abi) {
+        for (DeviceTarget target : devices) {
+            if (target.matches(model, firmware, sdk, abi)) return true;
+        }
+        return false;
+    }
+
+    String supportedDevicesLabel() {
+        StringBuilder text = new StringBuilder();
+        for (int i = 0; i < devices.size(); i++) {
+            if (i > 0) text.append(" · ");
+            text.append(devices.get(i).label());
+        }
+        return text.toString();
+    }
+
+    String incompatibilityReason(DeviceTarget actual) {
+        if (actual == null || supportsDevice(actual)) return null;
+        return "此插件仅支持 " + supportedDevicesLabel() + "，当前设备为 " + actual.label();
+    }
+
+    void requireCompatibleDevice(DeviceTarget actual) throws IOException {
+        String reason = incompatibilityReason(actual);
+        if (reason != null) throw new IOException(reason);
     }
 
     List<Setting> displaySettings() { return nativeSettings.isEmpty() ? settings : nativeSettings; }
@@ -515,18 +599,51 @@ final class PluginManifest {
         }
     }
 
-    private static void requireDevice(JSONObject object) throws IOException {
-        JSONObject device;
-        try {
-            device = object.getJSONObject("device");
-        } catch (JSONException e) {
-            throw invalid("device 必须是对象", e);
+    private static List<DeviceTarget> parseDevices(JSONObject object) throws IOException {
+        if (!object.has("device") && !object.has("devices")) {
+            throw invalid("顶层 缺少字段: device 或 devices");
         }
-        requireKeys(device, DEVICE_KEYS, "device");
-        requireString(device, "model", "OW20W1");
-        requireString(device, "firmware", "OW20W1_11_A.92");
-        requireInteger(device, "sdk", 27);
+        DeviceTarget single = null;
+        if (object.has("device")) {
+            Object raw = object.opt("device");
+            if (!(raw instanceof JSONObject)) throw invalid("device 必须是对象");
+            single = parseDeviceObject((JSONObject) raw, "device");
+        }
+        if (!object.has("devices")) {
+            return Collections.singletonList(single);
+        }
+        JSONArray declared = array(object, "devices");
+        if (declared.length() < 1 || declared.length() > 8) {
+            throw invalid("devices 必须包含 1 到 8 项");
+        }
+        ArrayList<DeviceTarget> list = new ArrayList<>();
+        for (int i = 0; i < declared.length(); i++) {
+            JSONObject item = objectAt(declared, i, "devices[" + i + "]");
+            DeviceTarget target = parseDeviceObject(item, "devices[" + i + "]");
+            if (list.contains(target)) {
+                throw invalid("devices 包含重复设备声明");
+            }
+            list.add(target);
+        }
+        if (single != null && !list.contains(single)) {
+            throw invalid("device 必须包含在 devices 中");
+        }
+        return Collections.unmodifiableList(list);
+    }
+
+    private static DeviceTarget parseDeviceObject(JSONObject device, String label)
+            throws IOException {
+        requireKeys(device, DEVICE_KEYS, label);
+        String model = string(device, "model");
+        String firmware = string(device, "firmware");
+        int sdk = integer(device, "sdk");
         requireString(device, "abi", "armeabi-v7a");
+        boolean ow2 = "OW20W1".equals(model) && "OW20W1_11_A.92".equals(firmware) && sdk == 27;
+        boolean ow3p = "OWW211".equals(model) && "OWW211_11_A.142".equals(firmware) && sdk == 30;
+        if (!ow2 && !ow3p) {
+            throw invalid(label + " 仅支持 OW20W1/A.92/API27 或 OWW211/A.142/API30 (armeabi-v7a)");
+        }
+        return new DeviceTarget(model, firmware, sdk, "armeabi-v7a");
     }
 
     private static void requireInteger(JSONObject object, String key, int expected)

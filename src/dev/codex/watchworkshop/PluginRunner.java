@@ -151,7 +151,7 @@ final class PluginRunner {
         String output = result.output.trim();
         if (result.code != 0) {
             if (output.contains("OW_PLUGIN_BUSY")) throw new IOException("插件上次操作仍在执行，请稍后重新读取");
-            if (output.contains("OW_PLUGIN_DEVICE")) throw new IOException("此插件仅支持 OW20W1 / A.92 / API27 / armv7");
+            if (output.contains("OW_PLUGIN_DEVICE")) throw new IOException("此插件仅支持 OW20W1 / A.92 或 OWW211 / A.142 (armv7)");
             if (output.contains("OW_PLUGIN_ROOT")) throw new IOException("插件需要管理器的 root 授权");
             throw new IOException("插件执行失败（" + result.code + "）："
                     + output.substring(0, Math.min(output.length(), 300)));
@@ -223,10 +223,10 @@ final class PluginRunner {
         String owner = quote(new File(dataDir, ".operation-lock/boot").getCanonicalPath());
         StringBuilder command = new StringBuilder(
                 "[ \"$(id -u)\" = 0 ] || { echo OW_PLUGIN_ROOT; exit 1; }; "
-                + "[ \"$(getprop ro.product.model)\" = OW20W1 ] && "
-                + "[ \"$(getprop ro.build.display.id)\" = OW20W1_11_A.92 ] && "
-                + "[ \"$(getprop ro.build.version.sdk)\" = 27 ] && "
-                + "[ \"$(getprop ro.product.cpu.abi)\" = armeabi-v7a ] "
+                + "owModel=$(getprop ro.product.model); owDisp=$(getprop ro.build.display.id); "
+                + "owSdk=$(getprop ro.build.version.sdk); owAbi=$(getprop ro.product.cpu.abi); "
+                + "[ \"$owAbi\" = armeabi-v7a ] && { { [ \"$owModel\" = OW20W1 ] && [ \"$owDisp\" = OW20W1_11_A.92 ] && [ \"$owSdk\" = 27 ]; } "
+                + "|| { [ \"$owModel\" = OWW211 ] && [ \"$owDisp\" = OWW211_11_A.142 ] && [ \"$owSdk\" = 30 ]; }; } "
                 + "|| { echo OW_PLUGIN_DEVICE; exit 1; }; ");
         command.append("owLockBoot=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || true); ");
         command.append("if ! mkdir ").append(lock).append(" 2>/dev/null; then ");

@@ -58,12 +58,23 @@ final class PluginImportState {
 
     private PluginImportState() {}
 
+    static String bootIncompatibleReason(PluginManifest manifest,
+            PluginManifest.DeviceTarget currentDevice) {
+        return manifest == null ? null : manifest.incompatibilityReason(currentDevice);
+    }
+
     static Preview inspectPending(PluginRepository repository, PluginRepository.Pending pending) {
+        return inspectPending(repository, pending, null);
+    }
+
+    static Preview inspectPending(PluginRepository repository, PluginRepository.Pending pending,
+            PluginManifest.DeviceTarget currentDevice) {
         if (pending == null) return new Preview(null, "");
         PluginManifest previous = null;
         String upgradeProblem = "";
         try {
             previous = repository.load(pending.manifest.id);
+            pending.manifest.requireCompatibleDevice(currentDevice);
             if (previous != null) repository.upgradeFrom(pending);
         } catch (Exception problem) {
             upgradeProblem = message(problem);
@@ -73,6 +84,11 @@ final class PluginImportState {
 
     static LoadResult load(PluginRepository repository, String selected, String pendingToken,
             String importError) throws IOException {
+        return load(repository, selected, pendingToken, importError, null);
+    }
+
+    static LoadResult load(PluginRepository repository, String selected, String pendingToken,
+            String importError, PluginManifest.DeviceTarget currentDevice) throws IOException {
         List<PluginManifest> plugins = repository.list();
         PluginRepository.Pending pending = null;
         String pendingError = "";
@@ -83,7 +99,7 @@ final class PluginImportState {
                 pendingError = message(missing);
             }
         }
-        Preview preview = inspectPending(repository, pending);
+        Preview preview = inspectPending(repository, pending, currentDevice);
         PluginManifest manifest = null;
         Map<String, String> config = null;
         if (selected != null && !selected.isEmpty()) {
@@ -98,6 +114,12 @@ final class PluginImportState {
 
     static FailureResult reconcileFailure(PluginRepository repository,
             PluginRepository.Pending accepted, Exception failure) {
+        return reconcileFailure(repository, accepted, failure, null);
+    }
+
+    static FailureResult reconcileFailure(PluginRepository repository,
+            PluginRepository.Pending accepted, Exception failure,
+            PluginManifest.DeviceTarget currentDevice) {
         PluginRepository.Pending remaining = null;
         Exception readProblem = null;
         try {
@@ -105,7 +127,7 @@ final class PluginImportState {
         } catch (Exception problem) {
             readProblem = problem;
         }
-        Preview preview = inspectPending(repository, remaining);
+        Preview preview = inspectPending(repository, remaining, currentDevice);
         String importError = message(failure);
         if (readProblem != null) importError += "\n" + message(readProblem);
         String notice = remaining == null ? "请重新选择插件包后重试。" : "";

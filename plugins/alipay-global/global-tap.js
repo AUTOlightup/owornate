@@ -1,6 +1,10 @@
 'use strict';
 
-// A.92-only, opt-in normal NFC discovery. No reader-mode or AID changes.
+// Opt-in normal NFC discovery for supported firmwares. No reader-mode or AID changes.
+var SUPPORTED_FIRMWARES = [
+  { model: 'OW20W1', display: 'OW20W1_11_A.92' },
+  { model: 'OWW211', display: 'OWW211_11_A.142' }
+];
 var GLOBAL_STATUS = '/data/user_de/0/com.android.nfc/files/owornate-global-tap-v1.json';
 var GLOBAL_ACTION = 'dev.codex.alipaytrial.GLOBAL_TAP_CONTROL';
 var globalState = {
@@ -125,7 +129,12 @@ function queueGlobalRouting(requestId) {
 Java.perform(function () {
   try {
     var Build = Java.use('android.os.Build');
-    if (String(Build.MODEL.value) !== 'OW20W1' || String(Build.DISPLAY.value) !== 'OW20W1_11_A.92') {
+    var model = String(Build.MODEL.value);
+    var display = String(Build.DISPLAY.value);
+    var supported = SUPPORTED_FIRMWARES.some(function (fw) {
+      return fw.model === model && fw.display === display;
+    });
+    if (!supported) {
       throw new Error('unsupported-firmware');
     }
     globalService = Java.retain(Java.use('com.android.nfc.NfcService').getInstance());

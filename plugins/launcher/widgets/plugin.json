@@ -4,16 +4,24 @@
   "permissions": [
     "root"
   ],
-  "device": {
-    "model": "OW20W1",
-    "firmware": "OW20W1_11_A.92",
-    "sdk": 27,
-    "abi": "armeabi-v7a"
-  },
+  "devices": [
+    {
+      "model": "OW20W1",
+      "firmware": "OW20W1_11_A.92",
+      "sdk": 27,
+      "abi": "armeabi-v7a"
+    },
+    {
+      "model": "OWW211",
+      "firmware": "OWW211_11_A.142",
+      "sdk": 30,
+      "abi": "armeabi-v7a"
+    }
+  ],
   "id": "dev.owornate.widgets",
   "name": "负一屏小组件",
   "description": "负一屏原生小组件宿主，支持隐藏小布",
-  "versionName": "1.0.1",
-  "versionCode": 2,
+  "versionName": "1.0.2",
+  "versionCode": 3,
   "settings": []
 }

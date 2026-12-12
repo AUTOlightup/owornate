@@ -2,9 +2,11 @@ package dev.codex.watchworkshop;
 
 import android.content.Context;
 import dev.codex.watchworkshop.ModuleManagement.Action;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.DirectoryStream;
 import java.nio.file.LinkOption;
@@ -16,6 +18,8 @@ import java.util.Arrays;
 import java.util.Iterator;
 import java.util.List;
 import java.util.stream.Stream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 /** Adapter-only tests for imported launcher payloads and existing Manager lifecycles. */
 final class LauncherPluginsTest {
@@ -48,6 +52,7 @@ final class LauncherPluginsTest {
         runGroup(failures, "stale", LauncherPluginsTest::executeRejectsStaleSnapshot);
         runGroup(failures, "third-party", LauncherPluginsTest::thirdPartyLifecycle);
         runGroup(failures, "third-party failure and shared", LauncherPluginsTest::thirdPartyFailureAndShared);
+        runGroup(failures, "device mismatch isolation", LauncherPluginsTest::incompatiblePackagesSkippedInPrepareAndAllowedToClean);
 
         System.out.println("LauncherPluginsTest: " + cases + " cases, " + checks + " checks, "
                 + failures.size() + " failed groups");
@@ -191,6 +196,134 @@ final class LauncherPluginsTest {
             check(!device.actions.subList(mutations,device.actions.size()).contains("uninstall"),"shared code not touched");
         } finally {RootShell.clearInjectedSession();}
         finish("third-party failed init/cleanup recovery and shared boundary");
+    }
+
+    private static byte[] buildPackageBytes(String manifestJson, String... entries) throws IOException {
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(buffer, StandardCharsets.UTF_8)) {
+            zip.putNextEntry(new ZipEntry("plugin.json"));
+            zip.write(manifestJson.getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+            for (int i = 0; i + 1 < entries.length; i += 2) {
+                zip.putNextEntry(new ZipEntry(entries[i]));
+                zip.write(entries[i + 1].getBytes(StandardCharsets.UTF_8));
+                zip.closeEntry();
+            }
+        }
+        return buffer.toByteArray();
+    }
+
+    private static void incompatiblePackagesSkippedInPrepareAndAllowedToClean() throws Exception {
+        Context context = newCase("device-mismatch-isolation");
+        PluginRepository repo = importPackages(context, "monet");
+        importExtension(context);
+
+        String ow2Device = "{\"model\":\"OW20W1\",\"firmware\":\"OW20W1_11_A.92\",\"sdk\":27,\"abi\":\"armeabi-v7a\"}";
+        byte[] hideBytes = buildPackageBytes(
+                "{\"schemaVersion\":1,\"runtime\":\"app-v1\",\"permissions\":[\"root\"],\"id\":\"dev.owornate.hide\",\"name\":\"Hide\","
+                        + "\"description\":\"desc\",\"versionName\":\"1.0.0\",\"versionCode\":1,"
+                        + "\"device\":" + ow2Device + ",\"page\":{\"entry\":\"index.html\"},"
+                        + "\"operations\":[],\"targets\":[\"launcher\",\"settings\"],\"settings\":[]}",
+                "control.sh", "#!/system/bin/sh\nexit 0\n",
+                "page/index.html", "<!doctype html><html><body></body></html>\n",
+                "hooks/launcher.js", "/* ow2 hide launcher */\n",
+                "hooks/settings.js", "/* ow2 hide settings */\n");
+        try (java.io.ByteArrayInputStream in = new java.io.ByteArrayInputStream(hideBytes)) {
+            repo.install(repo.stage(in));
+        }
+        byte[] ow2WidgetsBytes = buildPackageBytes(
+                "{\"schemaVersion\":1,\"runtime\":\"launcher-v1\",\"permissions\":[\"root\"],\"id\":\"dev.owornate.widgets\",\"name\":\"Widgets\","
+                        + "\"description\":\"desc\",\"versionName\":\"1.0.0\",\"versionCode\":1,"
+                        + "\"device\":" + ow2Device + ",\"settings\":[]}",
+                "hook.js", "/* ow2 widgets */\n");
+        try (java.io.ByteArrayInputStream in = new java.io.ByteArrayInputStream(ow2WidgetsBytes)) {
+            repo.install(repo.stage(in));
+        }
+
+        LauncherPlugins.prepare(context);
+        check(source(context, "monet", "hook.js").exists(), "initial prepare writes monet hook");
+        check(source(context, "widgets", "hook.js").exists(), "initial prepare writes widgets hook");
+        check(source(context, EXTENSION, "hook.js").exists(), "initial prepare writes extension hook");
+        check(source(context, "dev.owornate.hide", "hook.js").exists(), "initial prepare writes hide launcher hook");
+        check(source(context, "dev.owornate.hide", "settings.js").exists(), "initial prepare writes hide settings hook");
+
+        PluginManifest.DeviceTarget ow3p = new PluginManifest.DeviceTarget(
+                "OWW211", "OWW211_11_A.142", 30, "armeabi-v7a");
+        CurrentDevice.setForTest(ow3p);
+        try {
+            resetManagers();
+            LauncherPlugins.prepare(context);
+            check(source(context, "monet", "hook.js").exists(), "compatible monet hook remains prepared");
+            check(source(context, "monet", "theme.jar").exists(), "compatible monet jar remains prepared");
+            check(!source(context, "widgets", "hook.js").exists(), "incompatible builtin widgets hook cleared");
+            check(!source(context, EXTENSION, "hook.js").exists(), "incompatible extension hook cleared");
+            check(!source(context, "dev.owornate.hide", "hook.js").exists(), "incompatible app launcher hook cleared");
+            check(!source(context, "dev.owornate.hide", "settings.js").exists(), "incompatible app settings hook cleared");
+
+            expect(IOException.class,
+                    () -> LauncherPlugins.execute(context, "widgets", Action.ENABLE),
+                    "execute ENABLE rejects incompatible builtin plugin");
+            check(ManagerCalls.calls.isEmpty(), "rejected builtin ENABLE never calls manager");
+
+            ExtensionDevice device = new ExtensionDevice();
+            device.owner = "own";
+            device.state = "disabled";
+            device.attach();
+            expect(IOException.class,
+                    () -> LauncherPlugins.execute(context, EXTENSION, Action.ENABLE),
+                    "execute ENABLE rejects incompatible extension");
+            expect(IOException.class,
+                    () -> LauncherPlugins.execute(context, EXTENSION, Action.UPDATE),
+                    "execute UPDATE rejects incompatible extension");
+            check(device.actions.isEmpty(), "incompatible extension ENABLE/UPDATE never runs shell");
+            equal(Boolean.FALSE, LauncherPlugins.execute(context, EXTENSION, Action.DISABLE).enabled,
+                    "incompatible extension DISABLE stays allowed");
+            LauncherPlugins.execute(context, EXTENSION, Action.UNINSTALL);
+            check(repo.load(EXTENSION) == null, "incompatible extension UNINSTALL removes import");
+
+            ArrayList<String> hideActions = new ArrayList<>();
+            final String[] runtimeState = {"disabled"};
+            RootShell.setInjectedSession((ctx, connectMs, readMs, body) -> body.run(new AdbClient((command, timeoutMs) -> {
+                if (command.contains("runtime-manage.sh ")) {
+                    if (command.contains(" kind ")) return new AdbClient.Reply(0, "own\n");
+                    if (command.contains(" status ")) return new AdbClient.Reply(0, runtimeState[0] + "\n");
+                    if (command.contains(" uninstall ")) { runtimeState[0] = "available"; return new AdbClient.Reply(0, "DONE\n"); }
+                    if (command.contains(" disable ")) { runtimeState[0] = "disabled"; return new AdbClient.Reply(0, "DONE\n"); }
+                    return new AdbClient.Reply(0, "DONE\n");
+                }
+                if (command.contains("'enable'")) {
+                    hideActions.add("enable");
+                    return new AdbClient.Reply(0, "OWORNATE_PLUGIN_V1 enabled\n");
+                }
+                if (command.contains("'disable'")) {
+                    hideActions.add("disable");
+                    return new AdbClient.Reply(0, "OWORNATE_PLUGIN_V1 disabled\n");
+                }
+                if (command.contains("'uninstall'")) {
+                    hideActions.add("uninstall");
+                    return new AdbClient.Reply(0, "OWORNATE_PLUGIN_V1 disabled\n");
+                }
+                if (command.contains("'status'")) {
+                    hideActions.add("status");
+                    return new AdbClient.Reply(0, "OWORNATE_PLUGIN_V1 disabled\n");
+                }
+                return new AdbClient.Reply(1, "unexpected: " + command);
+            })));
+            expect(IOException.class,
+                    () -> ExternalPlugins.run(context, "dev.owornate.hide", "enable", null),
+                    "ExternalPlugins.run enable rejects incompatible hide package");
+            check(hideActions.isEmpty(), "rejected hide enable never reaches shell");
+            ExternalPlugins.run(context, "dev.owornate.hide", "disable", null);
+            check(hideActions.contains("disable"), "incompatible hide disable executes without prepare failure");
+            ExternalPlugins.run(context, "dev.owornate.hide", "uninstall", null);
+            check(hideActions.contains("uninstall"), "incompatible hide uninstall executes");
+            check(repo.load("dev.owornate.hide") == null, "incompatible hide package removed after uninstall");
+        } finally {
+            CurrentDevice.setForTest(null);
+            RootShell.clearInjectedSession();
+        }
+        check(CurrentDevice.detect() == null, "CurrentDevice resets to null on desktop stub");
+        finish("incompatible packages skipped in prepare and allowed to clean");
     }
 
     private static void managerLifecycleAndUninstallSuccess(String feature) throws Exception {

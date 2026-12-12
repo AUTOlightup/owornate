@@ -63,11 +63,36 @@ Invoke-Suite 'node-syntax' {
         'plugins/launcher/capture/hook.js',
         'plugins/hide/hooks/launcher.js',
         'plugins/hide/hooks/settings.js',
-        'plugins/hide/hooks/systemui.js'
+        'plugins/hide/hooks/systemui.js',
+        'plugins/storage-threshold/hooks/systemui.js',
+        'plugins/alipay-global/global-tap.js'
     )
     foreach ($rel in $hooks) {
         & node --check (Join-Path $project $rel)
         if ($LASTEXITCODE -ne 0) { throw "node --check failed: $rel" }
+    }
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    $compositeSegments = @(
+        'standalone/runtime-core.js',
+        'plugins/launcher/monet/hook.js',
+        'plugins/launcher/widgets/hook.js',
+        'plugins/launcher/capture/hook.js',
+        'standalone/runtime-commit.js'
+    ) | ForEach-Object { [IO.File]::ReadAllText((Join-Path $project $_), $utf8NoBom) }
+    $composite = ($compositeSegments -join "`n;`n") + "`n"
+    $compositePath = Join-Path $BuildRoot 'composite-launcher-hook.js'
+    $strictPath = Join-Path $BuildRoot 'composite-launcher-hook-strict.js'
+    try {
+        [IO.File]::WriteAllText($compositePath, $composite, $utf8NoBom)
+        & node --check $compositePath
+        if ($LASTEXITCODE -ne 0) { throw 'node --check failed: composite-launcher-hook.js' }
+
+        [IO.File]::WriteAllText($strictPath, "{`n'use strict';`n" + $composite + "`n}`n", $utf8NoBom)
+        & node --check $strictPath
+        if ($LASTEXITCODE -ne 0) { throw 'node --check failed: composite-launcher-hook-strict.js' }
+    } finally {
+        if (Test-Path -LiteralPath $compositePath) { Remove-Item -LiteralPath $compositePath -Force }
+        if (Test-Path -LiteralPath $strictPath) { Remove-Item -LiteralPath $strictPath -Force }
     }
 }
 

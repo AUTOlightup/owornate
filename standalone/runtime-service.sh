@@ -15,18 +15,20 @@ STARTFILE=$BASE/service.start
 LOCK=$BASE/service.lock
 MARK=/data/user_de/0/$PKG/files/watchworkshop-runtime.json
 INJECT=$BASE/frida-inject
+SHIM=$BASE/java-bridge-shim.js
 PROC_START=
 has_feature() { case " $1 " in *" $2 "*) return 0;; esac; return 1; }
 safe_id() {
-  local id=$1 part old_ifs=$IFS
+  local id=$1 part rest
   [ ${#id} -le 80 ] || return 1
   case "$id" in ''|.*|*.|*..*|*[!a-z0-9._-]*) return 1;; esac
-  IFS=.
-  set -- $id
-  IFS=$old_ifs
-  [ $# -ge 2 ] || return 1
-  for part do
+  case "$id" in *.*) ;; *) return 1;; esac
+  rest=$id
+  while :; do
+    part=${rest%%.*}
     case "$part" in ''|[!a-z0-9]*|*[!a-z0-9]|*[!a-z0-9_-]*) return 1;; esac
+    [ "$part" = "$rest" ] && break
+    rest=${rest#*.}
   done
   return 0
 }
@@ -164,15 +166,25 @@ log() {
   printf '%s %s\n' "$(date '+%m-%d %H:%M:%S')" "$*" >>"$BASE/service.log"
 }
 inject() {
-  local p script check pre alive child n rc stat tail
+  local p script check pre alive child n rc stat tail run_script staged=
   p=$1; script=${2:-$BASE/hook.js}; check=${3:-ours}; pre=${4:-}; alive=${5:-is_launcher}
   if mapped "$p"; then
     "$check" "$p" && return 0
     log "foreign Frida agent ${pre}pid=$p; refusing duplicate injection"
     return 1
   fi
+  run_script=$script
+  if [ -s "$SHIM" ]; then
+    case "$("$INJECT" --version 2>/dev/null || true)" in
+      17.*)
+        staged="$BASE/.inject-${pre}payload.js"
+        { cat "$SHIM"; printf '\n;\n'; cat "$script"; } >"$staged" || return 1
+        chmod 600 "$staged" 2>/dev/null || true
+        run_script=$staged;;
+    esac
+  fi
   log "inject ${pre}pid=$p"
-  "$INJECT" -p "$p" -s "$script" -e >"$BASE/${pre}inject.log" 2>&1 &
+  "$INJECT" -p "$p" -s "$run_script" -e >"$BASE/${pre}inject.log" 2>&1 &
   child=$!
   printf '%s\n' "$child" >"$BASE/${pre}inject.pid"
   n=0
@@ -187,6 +199,7 @@ inject() {
   done
   wait "$child"; rc=$?
   rm -f "$BASE/${pre}inject.pid"
+  [ -z "$staged" ] || rm -f "$staged"
   log "inject ${pre}rc=$rc"
   [ "$rc" = 0 ] || return 1
   n=0

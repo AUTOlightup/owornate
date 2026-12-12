@@ -4,17 +4,25 @@
   "permissions": [
     "root"
   ],
-  "device": {
-    "model": "OW20W1",
-    "firmware": "OW20W1_11_A.92",
-    "sdk": 27,
-    "abi": "armeabi-v7a"
-  },
+  "devices": [
+    {
+      "model": "OW20W1",
+      "firmware": "OW20W1_11_A.92",
+      "sdk": 27,
+      "abi": "armeabi-v7a"
+    },
+    {
+      "model": "OWW211",
+      "firmware": "OWW211_11_A.142",
+      "sdk": 30,
+      "abi": "armeabi-v7a"
+    }
+  ],
   "id": "dev.owornate.capture",
   "name": "截屏与录屏",
   "description": "控制中心原生截屏与录屏",
-  "versionName": "1.1.1",
-  "versionCode": 3,
+  "versionName": "1.1.2",
+  "versionCode": 4,
   "settings": [],
   "nativeSettings": [
     {

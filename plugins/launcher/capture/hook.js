@@ -1,3 +1,96 @@
+(function () {
+function detectProfile() {
+  if (globalThis.__owTestProfile) return String(globalThis.__owTestProfile);
+  try {
+    return String(Java.use('android.os.Build').MODEL.value) === 'OWW211' ? 'ow3p' : 'ow2';
+  } catch (_) {
+    return 'ow2';
+  }
+}
+const CAPTURE_SPECS = {
+  ow2: {
+    classes: {
+      tileBase: 'e.e.c.b.u.f.l',
+      tileContract: 'e.e.c.b.u.f.h',
+      status: 'e.e.c.b.u.b.c',
+      page: 'e.e.c.b.u.h.H',
+      page2Class: 'e.e.c.b.u.h.J',
+      windowsHelper: 'e.e.c.b.A.a.f',
+      panelController: 'e.e.c.b.u.h.G'
+    },
+    fields: {
+      control: 'b'
+    },
+    panelCloseMode: 'windowsHelper',
+    panelHookMode: 'renderList',
+    controllerMethods: {
+      f: function () { return true; },
+      g: function () { this.performCapture(); },
+      getContentView: function () { return this.captureButton.value; },
+      o: [
+        { returnType: 'void', argumentTypes: [], implementation: function () { this.refreshState(); } },
+        { returnType: 'void', argumentTypes: ['boolean'], implementation: function (_refresh) {} }
+      ],
+      a: [
+        { returnType: 'boolean', argumentTypes: ['int', 'long'], implementation: function (_status, _data) { return false; } },
+        { returnType: 'void', argumentTypes: ['int', 'int'], implementation: function (_status, _data) {} },
+        { returnType: 'void', argumentTypes: ['int', 'long', 'int'], implementation: function (_status, _data, _result) {} }
+      ],
+      k: { returnType: 'int', argumentTypes: [], implementation: function () { return this.captureLayout.value; } },
+      m: { returnType: 'java.lang.String', argumentTypes: [], implementation: function () { return this.captureAction.value; } },
+      q: { returnType: 'java.lang.String', argumentTypes: [], implementation: function () { return ''; } },
+      r: { returnType: 'java.lang.String', argumentTypes: [], implementation: function () { return ''; } },
+      t: { returnType: 'e.e.c.b.u.b.c', argumentTypes: [], implementation: function () { return Java.use('e.e.c.b.u.b.c').$new(); } },
+      v: { returnType: 'void', argumentTypes: [], implementation: function () { this.refreshState(); } },
+      i: { returnType: 'void', argumentTypes: ['int'], implementation: function (_position) {} },
+      j: { returnType: 'void', argumentTypes: ['int'], implementation: function (_position) {} }
+    },
+    indicator: {
+      topRowName: 'hint_status_top',
+      topRowFallback: 2131296470,
+      appIconName: 'hint_app',
+      appIconFallback: 2131296463,
+      circleViewCtorArgs: 1
+    }
+  },
+  ow3p: {
+    classes: {
+      tileBase: 'j5.h',
+      tileContract: 'j5.d',
+      status: 'l4.c',
+      page: 'm5.j',
+      page2Class: 'm5.l',
+      windowsHelper: null,
+      panelController: 'm5.h'
+    },
+    fields: {
+      control: 'a'
+    },
+    panelCloseMode: 'autoCloseDrawer',
+    panelHookMode: 'initViewBus',
+    controllerMethods: {
+      x: { returnType: 'boolean', argumentTypes: [], implementation: function () { return true; } },
+      q: { returnType: 'void', argumentTypes: [], implementation: function () { this.performCapture(); } },
+      i: { returnType: 'android.view.View', argumentTypes: [], implementation: function () { return this.captureButton.value; } },
+      e: { returnType: 'void', argumentTypes: ['boolean'], implementation: function (_refresh) {} },
+      O: { returnType: 'int', argumentTypes: [], implementation: function () { return this.captureLayout.value; } },
+      S: { returnType: 'java.lang.String', argumentTypes: [], implementation: function () { return this.captureAction.value; } },
+      U: { returnType: 'boolean', argumentTypes: ['int', 'long'], implementation: function (_status, _data) { return false; } },
+      X: { returnType: 'void', argumentTypes: [], implementation: function () { this.refreshState(); } },
+      Z: { returnType: 'java.lang.String', argumentTypes: [], implementation: function () { return ''; } },
+      a0: { returnType: 'java.lang.String', argumentTypes: [], implementation: function () { return ''; } },
+      c0: { returnType: 'l4.c', argumentTypes: [], implementation: function () { return Java.use('l4.c').$new(); } },
+      f0: { returnType: 'void', argumentTypes: [], implementation: function () { this.refreshState(); } }
+    },
+    indicator: {
+      topRowName: 'hint_status_top',
+      topRowFallback: 0,
+      appIconName: 'hint_app',
+      appIconFallback: 0,
+      circleViewCtorArgs: 2
+    }
+  }
+};
 
 // v12 append block: native screenshot/record tiles on the second status page.
 // Appended after v11. The render wrapper calls v11's existing implementation
@@ -30,14 +123,16 @@ Java.perform(function () {
     const Integer = Java.use('java.lang.Integer');
     const ArrayList = Java.use('java.util.ArrayList');
     const ActivityThread = Java.use('android.app.ActivityThread');
-    const L = Java.use('e.e.c.b.u.f.l');
-    const TileContract = Java.use('e.e.c.b.u.f.h');
-    const Status = Java.use('e.e.c.b.u.b.c');
+    const SPEC = CAPTURE_SPECS[detectProfile()] || CAPTURE_SPECS.ow2;
+    const L = Java.use(SPEC.classes.tileBase);
+    const TileContract = Java.use(SPEC.classes.tileContract);
     const Toggle = Java.use('com.heytap.wearable.launcher.statusbar.view.LauncherToggleButton');
     const OnClickListener = Java.use('android.view.View$OnClickListener');
-    const Page = Java.use('e.e.c.b.u.h.H');
+    const Page = Java.use(SPEC.classes.page);
+    const PAGE2_CLASS = SPEC.classes.page2Class;
+    const CONTROL_FIELD = SPEC.fields.control;
     const Panel = Java.use('com.heytap.wearable.launcher.statusbar.view.StatusPanelView');
-    const Windows = Java.use('e.e.c.b.A.a.f');
+    const Windows = SPEC.classes.windowsHelper ? Java.use(SPEC.classes.windowsHelper) : null;
 
     let cachedTheme = null;
     let currentPanel = null;
@@ -195,9 +290,18 @@ Java.perform(function () {
         });
       }, 650);
       try {
-        const windows = Windows.e.overload().call(Windows);
-        Windows.a.overload('java.lang.String').call(windows, 'capture');
-        log('hide requested for ' + action);
+        if (SPEC.panelCloseMode === 'autoCloseDrawer') {
+          if (currentPanel !== null) {
+            Java.scheduleOnMainThread(function () {
+              try { currentPanel.autoCloseDrawer.overload().call(currentPanel); } catch (err) { log('autoCloseDrawer failed: ' + err); }
+            });
+          }
+          log('hide requested for ' + action);
+        } else {
+          const windows = Windows.e.overload().call(Windows);
+          Windows.a.overload('java.lang.String').call(windows, 'capture');
+          log('hide requested for ' + action);
+        }
       } catch (error) {
         log('hide request failed: ' + error);
       }
@@ -316,6 +420,77 @@ Java.perform(function () {
       return Java.cast(field(controller, 'b'), Context);
     }
 
+    const controllerMethods = {
+      $init: {
+        returnType: 'void',
+        argumentTypes: [
+          'android.content.Context',
+          'int',
+          'java.lang.String',
+          'android.content.res.Resources'
+        ],
+        implementation: function (context, id, action, resources) {
+          this.$super.$init(context);
+          this.captureAction.value = action;
+          this.captureResources.value = resources;
+          setIntField(this, 'a', id);
+
+          const layout = context.getResources().getIdentifier('tile_toggle_setting', 'layout', LAUNCHER);
+          const image = context.getResources().getIdentifier('tile_image', 'id', LAUNCHER);
+          if (!layout || !image) throw new Error('native tile resources missing');
+          this.captureLayout.value = layout;
+
+          const inflater = Java.use('android.view.LayoutInflater').from(context);
+          const content = inflater.inflate(layout, null, false);
+          const button = Java.cast(content.findViewById(image), Toggle);
+          setField(this, 'd', content);
+          this.captureButton.value = button;
+          button.setClickable(true);
+          button.setOnClickListener(this);
+          button.setOnLongClickListener(LongPress.$new(action));
+          this.refreshState();
+        }
+      },
+      refreshState: function () {
+        const button = this.captureButton.value;
+        if (button === null || button === undefined) return;
+        const action = String(this.captureAction.value);
+        const phase = readPhaseName(controllerContext(this));
+        let icon = 'ic_capture_screenshot';
+        if (action === 'record') {
+          const active = phase === 'starting' || phase === 'recording' || phase === 'stopping';
+          icon = active ? 'ic_capture_stop' : 'ic_capture_record';
+        }
+        const active = action === 'record' && (phase === 'starting' || phase === 'recording' || phase === 'stopping');
+        const drawable = active
+          ? StopDrawable.$new(Math.round(24 * button.getResources().getDisplayMetrics().density.value))
+          : appIcon(this.captureResources.value, icon);
+        button.setIconDrawable(drawable);
+        button.setContentDescription((action === 'screenshot' ? '截屏' :
+          phase === 'stopping' ? '正在保存录屏，点按重试停止' : active ? '停止录屏' : '录屏')+'，长按打开 OWOrnate 设置');
+        button.setChecked(false);
+        // A stale stopping projection must still allow a stop retry or long press.
+        button.setEnableState(true);
+        button.setEnabled(true);
+      },
+      performCapture: function () {
+        const action = String(this.captureAction.value);
+        requestCapture(action);
+      },
+      onClick: function (_view) { this.performCapture(); },
+      onViewAttachedToWindow: {
+        returnType: 'void',
+        argumentTypes: ['android.view.View'],
+        implementation: function (_view) {}
+      },
+      onViewDetachedFromWindow: {
+        returnType: 'void',
+        argumentTypes: ['android.view.View'],
+        implementation: function (_view) {}
+      }
+    };
+    Object.assign(controllerMethods, SPEC.controllerMethods);
+
     const Controller = Java.registerClass({
       name: 'dev.codex.owornate.CaptureTileController',
       superClass: L,
@@ -326,151 +501,7 @@ Java.perform(function () {
         captureButton: 'com.heytap.wearable.launcher.statusbar.view.LauncherToggleButton',
         captureResources: 'android.content.res.Resources'
       },
-      methods: {
-        $init: {
-          returnType: 'void',
-          argumentTypes: [
-            'android.content.Context',
-            'int',
-            'java.lang.String',
-            'android.content.res.Resources'
-          ],
-          implementation: function (context, id, action, resources) {
-            this.$super.$init(context);
-            this.captureAction.value = action;
-            this.captureResources.value = resources;
-            setIntField(this, 'a', id);
-
-            const layout = context.getResources().getIdentifier('tile_toggle_setting', 'layout', LAUNCHER);
-            const image = context.getResources().getIdentifier('tile_image', 'id', LAUNCHER);
-            if (!layout || !image) throw new Error('native tile resources missing');
-            this.captureLayout.value = layout;
-
-            const inflater = Java.use('android.view.LayoutInflater').from(context);
-            const content = inflater.inflate(layout, null, false);
-            const button = Java.cast(content.findViewById(image), Toggle);
-            setField(this, 'd', content);
-            this.captureButton.value = button;
-            button.setClickable(true);
-            button.setOnClickListener(this);
-            button.setOnLongClickListener(LongPress.$new(action));
-            this.refreshState();
-          }
-        },
-
-        refreshState: function () {
-          const button = this.captureButton.value;
-          if (button === null || button === undefined) return;
-          const action = String(this.captureAction.value);
-          const phase = readPhaseName(controllerContext(this));
-          let icon = 'ic_capture_screenshot';
-          if (action === 'record') {
-            const active = phase === 'starting' || phase === 'recording' || phase === 'stopping';
-            icon = active ? 'ic_capture_stop' : 'ic_capture_record';
-          }
-          const active = action === 'record' && (phase === 'starting' || phase === 'recording' || phase === 'stopping');
-          const drawable = active
-            ? StopDrawable.$new(Math.round(24 * button.getResources().getDisplayMetrics().density.value))
-            : appIcon(this.captureResources.value, icon);
-          button.setIconDrawable(drawable);
-          button.setContentDescription((action === 'screenshot' ? '截屏' :
-            phase === 'stopping' ? '正在保存录屏，点按重试停止' : active ? '停止录屏' : '录屏')+'，长按打开 OWOrnate 设置');
-          button.setChecked(false);
-          // A stale stopping projection must still allow a stop retry or long press.
-          button.setEnableState(true);
-          button.setEnabled(true);
-        },
-
-        performCapture: function () {
-          const action = String(this.captureAction.value);
-          requestCapture(action);
-        },
-
-        onClick: function (_view) { this.performCapture(); },
-        f: function () { return true; },
-        g: function () { this.performCapture(); },
-        getContentView: function () { return this.captureButton.value; },
-        o: [
-          {
-            returnType: 'void',
-            argumentTypes: [],
-            implementation: function () { this.refreshState(); }
-          },
-          {
-            returnType: 'void',
-            argumentTypes: ['boolean'],
-            // The native host calls o(boolean) on its Rx worker, then v() on main.
-            implementation: function (_refresh) {}
-          }
-        ],
-        a: [
-          {
-            returnType: 'boolean',
-            argumentTypes: ['int', 'long'],
-            implementation: function (_status, _data) { return false; }
-          },
-          {
-            returnType: 'void',
-            argumentTypes: ['int', 'int'],
-            implementation: function (_status, _data) {}
-          },
-          {
-            returnType: 'void',
-            argumentTypes: ['int', 'long', 'int'],
-            implementation: function (_status, _data, _result) {}
-          }
-        ],
-        k: {
-          returnType: 'int',
-          argumentTypes: [],
-          implementation: function () { return this.captureLayout.value; }
-        },
-        m: {
-          returnType: 'java.lang.String',
-          argumentTypes: [],
-          implementation: function () { return this.captureAction.value; }
-        },
-        q: {
-          returnType: 'java.lang.String',
-          argumentTypes: [],
-          implementation: function () { return ''; }
-        },
-        r: {
-          returnType: 'java.lang.String',
-          argumentTypes: [],
-          implementation: function () { return ''; }
-        },
-        t: {
-          returnType: 'e.e.c.b.u.b.c',
-          argumentTypes: [],
-          implementation: function () { return Status.$new(); }
-        },
-        v: {
-          returnType: 'void',
-          argumentTypes: [],
-          implementation: function () { this.refreshState(); }
-        },
-        i: {
-          returnType: 'void',
-          argumentTypes: ['int'],
-          implementation: function (_position) {}
-        },
-        j: {
-          returnType: 'void',
-          argumentTypes: ['int'],
-          implementation: function (_position) {}
-        },
-        onViewAttachedToWindow: {
-          returnType: 'void',
-          argumentTypes: ['android.view.View'],
-          implementation: function (_view) {}
-        },
-        onViewDetachedFromWindow: {
-          returnType: 'void',
-          argumentTypes: ['android.view.View'],
-          implementation: function (_view) {}
-        }
-      }
+      methods: controllerMethods
     });
 
     function rebindTheme(panel) {
@@ -526,12 +557,12 @@ Java.perform(function () {
     function refreshVisibleControllers() {
       if (phaseObserver === null || currentPanel === null) return;
       try {
-        const control = field(currentPanel, 'b');
+        const control = field(currentPanel, CONTROL_FIELD);
         if (control === null) return;
         const pages = Java.cast(field(control, 'd'), ArrayList);
         if (pages === null || pages.size() < 2) return;
         const page = Java.cast(pages.get(1), Page);
-        if (String(page.getClass().getName()) !== 'e.e.c.b.u.h.J') return;
+        if (String(page.getClass().getName()) !== PAGE2_CLASS) return;
         const list = Java.cast(field(page, 'h'), ArrayList);
         const screenshot = findController(list, SCREENSHOT_ID);
         const record = findController(list, RECORD_ID);
@@ -588,12 +619,12 @@ Java.perform(function () {
         } catch (_) {
           currentPanel = Java.retain(panel);
         }
-        const control = field(panel, 'b');
+        const control = field(panel, CONTROL_FIELD);
         if (control === null) return;
         const pages = Java.cast(field(control, 'd'), ArrayList);
         if (pages === null || pages.size() < 2) return;
         const page = Java.cast(pages.get(1), Page);
-        if (String(page.getClass().getName()) !== 'e.e.c.b.u.h.J') return;
+        if (String(page.getClass().getName()) !== PAGE2_CLASS) return;
         const context = Java.cast(panel.getContext(), Context);
         const resources = captureApp(context);
         if (resources === null) return;
@@ -620,21 +651,50 @@ Java.perform(function () {
       }
     }
 
-    const render = Java.use('e.e.c.b.u.h.G').a.overload('java.util.concurrent.CopyOnWriteArrayList');
-    const previousRender = render.implementation;
-    render.implementation = function (list) {
-      const result = typeof previousRender === 'function'
-        ? previousRender.apply(this, arguments)
-        : render.call(this, list);
-      try {
-        if (currentPanel !== null && this.equals(field(currentPanel, 'b'))) {
-          appendControls(currentPanel);
-        }
-      } catch (error) {
-        log('render append: ' + error);
+    if (SPEC.panelHookMode === 'initViewBus') {
+      let registry = globalThis.__ow3pControlHooks;
+      if (!registry) {
+        registry = { initViewInstalled: false, initViewListeners: [] };
+        globalThis.__ow3pControlHooks = registry;
       }
-      return result;
-    };
+      registry.initViewListeners.push(function () {
+        try {
+          if (currentPanel !== null && this.equals(field(currentPanel, CONTROL_FIELD))) {
+            appendControls(currentPanel);
+          }
+        } catch (error) {
+          log('initView append: ' + error);
+        }
+      });
+      if (!registry.initViewInstalled) {
+        registry.initViewInstalled = true;
+        const initView = Java.use(SPEC.classes.panelController).initView.overload('android.view.View');
+        initView.implementation = function (view) {
+          const result = initView.call(this, view);
+          const listeners = registry.initViewListeners;
+          for (let i = 0; i < listeners.length; i++) {
+            try { listeners[i].call(this, view); } catch (err) { log('initView listener: ' + err); }
+          }
+          return result;
+        };
+      }
+    } else {
+      const render = Java.use(SPEC.classes.panelController).a.overload('java.util.concurrent.CopyOnWriteArrayList');
+      const previousRender = render.implementation;
+      render.implementation = function (list) {
+        const result = typeof previousRender === 'function'
+          ? previousRender.apply(this, arguments)
+          : render.call(this, list);
+        try {
+          if (currentPanel !== null && this.equals(field(currentPanel, CONTROL_FIELD))) {
+            appendControls(currentPanel);
+          }
+        } catch (error) {
+          log('render append: ' + error);
+        }
+        return result;
+      };
+    }
 
     function hookPanel(name, callback) {
       const original = Panel[name].overload();
@@ -677,8 +737,22 @@ Java.perform(function () {
     const CircleImage = Java.use('com.heytap.wearable.launcher.views.CircleImageView2');
     const Settings = Java.use('android.provider.Settings$System');
     const ContentObserver = Java.use('android.database.ContentObserver');
+    const LAUNCHER = 'com.heytap.wearable.launcher';
+    const SPEC = CAPTURE_SPECS[detectProfile()] || CAPTURE_SPECS.ow2;
     const PHASE = 'codex_capture_phase', ENABLED = 'codex_capture_enabled';
-    const TOP_ROW = 2131296470, APP_ICON = 2131296463;
+    let topRowId = 0, appIconId = 0;
+    function resolveIds(res) {
+      if (!res) return;
+      if (!topRowId) {
+        const id = res.getIdentifier(SPEC.indicator.topRowName, 'id', LAUNCHER);
+        topRowId = id > 0 ? id : SPEC.indicator.topRowFallback;
+      }
+      if (!appIconId) {
+        const id = res.getIdentifier(SPEC.indicator.appIconName, 'id', LAUNCHER);
+        appIconId = id > 0 ? id : SPEC.indicator.appIconFallback;
+      }
+    }
+    try { resolveIds(ActivityThread.currentApplication().getResources()); } catch (_) {}
     let decor = null, row = null, icon = null, resolver = null, observer = null;
 
     // $isSameObject is a Frida wrapper primitive present on every wrapper (concrete or
@@ -736,7 +810,9 @@ Java.perform(function () {
     }
     function attach() {
       if (decor === null) return;
-      const found = decor.findViewById(TOP_ROW);
+      try { resolveIds(decor.getResources()); } catch (_) {}
+      if (!topRowId) { detachRow(); return; }
+      const found = decor.findViewById(topRowId);
       // `.class.isInstance(...)` throws TypeError:not a function on this launcher's Java
       // bridge; a guarded Java.cast is the portable instanceof test (and gives us the row).
       let foundRow = null;
@@ -746,7 +822,7 @@ Java.perform(function () {
       detachRow();
       row = Java.retain(foundRow);
       const context = row.getContext();
-      const nativeIcon = row.findViewById(APP_ICON);
+      const nativeIcon = appIconId ? row.findViewById(appIconId) : null;
       let params;
       let nativeParams = null;
       if (nativeIcon !== null) {
@@ -766,7 +842,9 @@ Java.perform(function () {
         const margin = dimension('hint_margin');
         params.setMarginStart(margin); params.setMarginEnd(margin);
       }
-      const image = CircleImage.$new(context);
+      const image = SPEC.indicator.circleViewCtorArgs === 2
+        ? CircleImage.$new.overload('android.content.Context', 'android.util.AttributeSet').call(CircleImage, context, null)
+        : CircleImage.$new(context);
       const drawable = Java.use('android.graphics.drawable.GradientDrawable').$new();
       drawable.setShape(1); // OVAL: red recording dot with a white outline at native 16dp size.
       drawable.setColor(0xFFFF4D4F | 0);
@@ -823,21 +901,35 @@ Java.perform(function () {
         attach();
       } catch (error) { log('watch: ' + error); }
     }
+    const sdkInt = (function () {
+      try { return Number(Java.use('android.os.Build$VERSION').SDK_INT.value); } catch (_) { return 0; }
+    })();
+    const lifecycleMethods = {
+      onActivityCreated: function (_activity, _state) {},
+      onActivityStarted: function (activity) { watch(activity); },
+      onActivityResumed: function (activity) { watch(activity); },
+      onActivityPaused: function (_activity) {},
+      onActivityStopped: function (_activity) {},
+      onActivitySaveInstanceState: function (_activity, _state) {},
+      onActivityDestroyed: function (activity) {
+        const window = activity.getWindow();
+        if (window !== null && same(decor, window.getDecorView())) unwatch();
+      }
+    };
+    if (sdkInt >= 29) {
+      ['onActivityPreCreated', 'onActivityPostCreated', 'onActivityPreSaveInstanceState', 'onActivityPostSaveInstanceState'].forEach(function (name) {
+        lifecycleMethods[name] = { returnType: 'void', argumentTypes: ['android.app.Activity', 'android.os.Bundle'], implementation: function (_a, _b) {} };
+      });
+      ['onActivityPreStarted', 'onActivityPostStarted', 'onActivityPreResumed', 'onActivityPostResumed',
+       'onActivityPrePaused', 'onActivityPostPaused', 'onActivityPreStopped', 'onActivityPostStopped',
+       'onActivityPreDestroyed', 'onActivityPostDestroyed'].forEach(function (name) {
+        lifecycleMethods[name] = { returnType: 'void', argumentTypes: ['android.app.Activity'], implementation: function (_a) {} };
+      });
+    }
     const Lifecycle = Java.registerClass({
       name: 'dev.codex.owornate.CaptureIndicatorLifecycle',
       implements: [Java.use('android.app.Application$ActivityLifecycleCallbacks')],
-      methods: {
-        onActivityCreated: function (_activity, _state) {},
-        onActivityStarted: function (activity) { watch(activity); },
-        onActivityResumed: function (activity) { watch(activity); },
-        onActivityPaused: function (_activity) {},
-        onActivityStopped: function (_activity) {},
-        onActivitySaveInstanceState: function (_activity, _state) {},
-        onActivityDestroyed: function (activity) {
-          const window = activity.getWindow();
-          if (window !== null && same(decor, window.getDecorView())) unwatch();
-        }
-      }
+      methods: lifecycleMethods
     });
     Java.scheduleOnMainThread(function () {
       try {
@@ -851,3 +943,4 @@ Java.perform(function () {
     });
   } catch (error) { if (globalThis.__watchWorkshop) globalThis.__watchWorkshop.report('capture', error); log('indicator unavailable: ' + error); }
 });
+})();

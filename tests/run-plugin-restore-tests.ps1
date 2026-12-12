@@ -40,6 +40,9 @@ $sources = @(
     (Join-Path $projectRoot 'src/dev/codex/watchworkshop/PluginManifest.java'),
     (Join-Path $projectRoot 'src/dev/codex/watchworkshop/PluginRepository.java'),
     (Join-Path $projectRoot 'src/dev/codex/watchworkshop/PluginRunner.java'),
+    (Join-Path $projectRoot 'src/dev/codex/watchworkshop/PluginImportState.java'),
+    (Join-Path $projectRoot 'src/dev/codex/watchworkshop/CurrentDevice.java'),
+    (Join-Path $PSScriptRoot 'launcher-stubs/android/os/Build.java'),
     (Join-Path $PSScriptRoot 'PluginRestoreTest.java')
 )
 foreach ($source in $sources) {

@@ -39,10 +39,13 @@ OLD_HOOK_SHA=473ab51ed1888c278a414877eaafe04b59c6aa6d02a670548a50982ecac6aa35
 OLD_SERVICE_SHA=0039a0fc5098695bdee8d0982b7a1f6dc8a150d944b08f5763c25c008de4ffff
 # RUNTIME_SHA is the released v2 hook baseline, not the new composite pin.
 RUNTIME_SHA=b712c05bfd1683e79371f5ad2a1891f0bad79b6c014adda9fa54ac9259fc249d
-SERVICE_SHA=81e5ff65f0915113e6349a318a4a1dc9f21c3f8857564c42cb593748d14de8bc
+SERVICE_SHA=cb95c21ce0fa5aca47ed580c92584098bc4b7e1e9d0e0aa46043b3ddfb20abe9
+V5_PREV_FRIDA17_SERVICE_SHA=bf6e5a0169dd17576553ff400cc3b7aa2c87152b0ad8b15b1af7d666dfc41c70
+V5_PRE_FRIDA17_SERVICE_SHA=81e5ff65f0915113e6349a318a4a1dc9f21c3f8857564c42cb593748d14de8bc
 CODE24_RUNTIME_SHA=b712c05bfd1683e79371f5ad2a1891f0bad79b6c014adda9fa54ac9259fc249d
 CODE24_SERVICE_SHA=924a2cd72639dda60cef5accd4b67d6fd338168ab037476fea8e2182f725dfa4
 FRIDA_SHA=e865f8746cee97761af50a31528315baf14cc047eedd35242f30a744b91d25ea
+FRIDA17_SHA=18dca093ce21c43e7ede07e7a93f958445f6f763190bf417012095c52083d519
 FEATURES='monet widgets capture'
 SETTINGS_PKG=com.android.settings
 SYSTEMUI_PKG=com.heytap.wearable.systemui
@@ -57,7 +60,7 @@ cleanup() {
 trap cleanup 0
 sha() { sha256sum "$1" 2>/dev/null | cut -d ' ' -f 1; }
 has_feature() { case " $1 " in *" $2 "*) return 0;; esac; return 1; }
-add_feature() { has_feature "$1" "$2" || printf '%s %s' "$1" "$2"; }
+add_feature() { if has_feature "$1" "$2"; then printf '%s' "$1"; elif [ -n "$1" ]; then printf '%s %s' "$1" "$2"; else printf '%s' "$2"; fi; }
 payload_present() {
   local d=$1 kind
   for kind in hook settings systemui; do [ -e "$d/$kind.js" ] && return 0; done
@@ -78,15 +81,16 @@ payload_valid() {
   [ "$found" = 1 ]
 }
 safe_id() {
-  local id=$1 part old_ifs=$IFS
+  local id=$1 part rest
   [ ${#id} -le 80 ] || return 1
   case "$id" in ''|.*|*.|*..*|*[!a-z0-9._-]*) return 1;; esac
-  IFS=.
-  set -- $id
-  IFS=$old_ifs
-  [ $# -ge 2 ] || return 1
-  for part do
+  case "$id" in *.*) ;; *) return 1;; esac
+  rest=$id
+  while :; do
+    part=${rest%%.*}
     case "$part" in ''|[!a-z0-9]*|*[!a-z0-9]|*[!a-z0-9_-]*) return 1;; esac
+    [ "$part" = "$rest" ] && break
+    rest=${rest#*.}
   done
   return 0
 }
@@ -172,7 +176,7 @@ wrap_third() {
   printf '\n;\n});});\n' || return 1
 }
 emit_v4() {
-  local root=$1 ids=$2 f
+  local root="$1" ids="$2" f
   cat "$root/runtime-core.js" || return 1
   printf '\n;\n' || return 1
   for f in $FEATURES; do
@@ -200,7 +204,7 @@ settings_ids() {
   for f in $(sorted_third "$2"); do [ -f "$1/payloads/$f/settings.js" ] && printf '%s ' "$f"; done
 }
 emit_settings() {
-  local root=$1 f
+  local root="$1" f
   cat "$root/settings-core.js" || return 1
   printf '\n;\n' || return 1
   for f in $(settings_ids "$root" "$2"); do
@@ -222,7 +226,7 @@ systemui_ids() {
   for f in $(sorted_third "$2"); do [ -f "$1/payloads/$f/systemui.js" ] && printf '%s ' "$f"; done
 }
 emit_systemui() {
-  local root=$1 f
+  local root="$1" f
   cat "$root/systemui-core.js" || return 1
   printf '\n;\n' || return 1
   for f in $(systemui_ids "$root" "$2"); do
@@ -285,8 +289,9 @@ v3_owned() {
 }
 v4_owned() { layered_owned 4 "$V4_SERVICE_SHA"; }
 v5_owned() {
-  layered_owned 5 "$SERVICE_SHA" || layered_owned 5 "$V5_PREVIOUS_SERVICE_SHA" ||
-    layered_owned 5 "$V5_BEFORE_SYSTEMUI_SERVICE_SHA"
+  layered_owned 5 "$SERVICE_SHA" || layered_owned 5 "$V5_PREV_FRIDA17_SERVICE_SHA" ||
+    layered_owned 5 "$V5_PRE_FRIDA17_SERVICE_SHA" ||
+    layered_owned 5 "$V5_PREVIOUS_SERVICE_SHA" || layered_owned 5 "$V5_BEFORE_SYSTEMUI_SERVICE_SHA"
 }
 layered_owned() {
   local version=$1 f d x name base actual receipt ids= theme_ok=0 settings=0 systemui=0
@@ -392,7 +397,13 @@ layered_owned() {
   fi
   return 0
 }
-base_ready() { { [ -f "$BASE/manager-ready" ] || old_owned; } && [ "$(sha "$BASE/frida-inject")" = "$FRIDA_SHA" ]; }
+frida_ready() {
+  local fsha
+  fsha=$(sha "$BASE/frida-inject")
+  [ "$fsha" = "$FRIDA_SHA" ] && return 0
+  [ "$fsha" = "$FRIDA17_SHA" ] && [ -s "$BASE/java-bridge-shim.js" ]
+}
+base_ready() { { [ -f "$BASE/manager-ready" ] || old_owned; } && frida_ready; }
 runtime_kind() {
   if [ -f "$SHARED" ]; then shared_ok && echo shared || echo conflict
   elif [ -f "$LEGACY" ]; then echo conflict
@@ -573,6 +584,14 @@ project_flags() {
   done
   mask="${mask}}"
   settings put system owornate_systemui_plugins "$mask" || fail SETTING_FAILED
+}
+launcher_state() {
+  printf '%s|%s|%s|%s|%s|%s' "$(sha "$BASE/hook.js")" \
+    "$(sha "$BASE/theme.jar")" \
+    "$(settings get system codex_monet_enabled 2>/dev/null)" \
+    "$(settings get system codex_widgets_enabled 2>/dev/null)" \
+    "$(settings get system codex_capture_enabled 2>/dev/null)" \
+    "$(settings get system owornate_launcher_plugins 2>/dev/null)"
 }
 settings_state() {
   printf '%s|%s' "$(cat "$BASE/settings-hook.sha256" 2>/dev/null)" "$(settings get system owornate_settings_plugins 2>/dev/null)"
@@ -819,7 +838,7 @@ reconcile() {
   local n
   project_flags
   stop_service
-  [ "$(sha "$BASE/hook.js")" = "$HOOK_BEFORE" ] || reload_launcher
+  [ "$(launcher_state)" = "$LAUNCHER_BEFORE" ] || reload_launcher
   [ "$(settings_state)" = "$SETTINGS_BEFORE" ] || restart_settings
   [ "$(systemui_state)" = "$SYSTEMUI_BEFORE" ] || restart_systemui
   if any_enabled; then
@@ -833,7 +852,11 @@ reconcile() {
   fi
 }
 [ "$(id -u)" = 0 ] || fail ROOT_REQUIRED
-[ "$(getprop ro.product.model)" = OW20W1 ] && [ "$(getprop ro.build.display.id)" = OW20W1_11_A.92 ] && [ "$(getprop ro.build.version.sdk)" = 27 ] && [ "$(getprop ro.product.cpu.abi)" = armeabi-v7a ] || fail DEVICE_UNSUPPORTED
+owModel=$(getprop ro.product.model)
+owDisp=$(getprop ro.build.display.id)
+owSdk=$(getprop ro.build.version.sdk)
+owAbi=$(getprop ro.product.cpu.abi)
+[ "$owAbi" = armeabi-v7a ] && { { [ "$owModel" = OW20W1 ] && [ "$owDisp" = OW20W1_11_A.92 ] && [ "$owSdk" = 27 ]; } || { [ "$owModel" = OWW211 ] && [ "$owDisp" = OWW211_11_A.142 ] && [ "$owSdk" = 30 ]; }; } || fail DEVICE_UNSUPPORTED
 ACTION=${1:-status}; FEATURE=${2:-monet}
 has_feature "$FEATURES" "$FEATURE" || third_id "$FEATURE" || fail INVALID_FEATURE
 case "$ACTION" in status) status; exit 0;; kind) runtime_kind; exit 0;; fresh) fresh; exit 0;; install|enable|disable|uninstall|update|repair) ;; *) fail INVALID_ACTION;; esac
@@ -845,7 +868,7 @@ MIGRATE=0
 REPLACE_FEATURE=
 SETTINGS_BEFORE=$(settings_state)
 SYSTEMUI_BEFORE=$(systemui_state)
-HOOK_BEFORE=$(sha "$BASE/hook.js")
+LAUNCHER_BEFORE=$(launcher_state)
 if layered; then
   for f in $FEATURES; do v4_payload "$f" && TARGETS=$(add_feature "$TARGETS" "$f"); done
   for f in $(third_modules); do TARGETS=$(add_feature "$TARGETS" "$f"); done
@@ -902,7 +925,9 @@ if [ "$ACTION" = install ] && [ -n "$REPLACE_FEATURE" ]; then NEED_STAGE=1; fi
 if [ "$ACTION" = update ] || [ "$ACTION" = repair ]; then NEED_STAGE=1; fi
 if [ "$ACTION" = uninstall ] && [ -n "$TARGETS" ]; then NEED_STAGE=1; fi
 if [ "$ACTION" = enable ] && [ "$(cat "$BASE/runtime-version" 2>/dev/null)" = 5 ] &&
-   { [ "$(sha "$BASE/runtime-service.sh")" = "$V5_PREVIOUS_SERVICE_SHA" ] ||
+   { [ "$(sha "$BASE/runtime-service.sh")" = "$V5_PREV_FRIDA17_SERVICE_SHA" ] ||
+     [ "$(sha "$BASE/runtime-service.sh")" = "$V5_PRE_FRIDA17_SERVICE_SHA" ] ||
+     [ "$(sha "$BASE/runtime-service.sh")" = "$V5_PREVIOUS_SERVICE_SHA" ] ||
      [ "$(sha "$BASE/runtime-service.sh")" = "$V5_BEFORE_SYSTEMUI_SERVICE_SHA" ]; }; then NEED_STAGE=1; fi
 
 if [ "$NEED_STAGE" = 1 ] && [ -n "$TARGETS" ]; then

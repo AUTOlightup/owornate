@@ -33,6 +33,7 @@ final class PluginDownloads {
             try (InputStream in = new FileInputStream(file)) {
                 pending = repository.stage(in);
             }
+            pending.manifest.requireCompatibleDevice(CurrentDevice.detect());
             if (!targetId.equals(pending.manifest.id)
                     || !release.id.equals(pending.manifest.id)
                     || pending.manifest.versionCode != release.versionCode

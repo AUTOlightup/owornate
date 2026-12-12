@@ -1,21 +1,49 @@
 // WatchWorkshop Launcher widget-host gates.
 // OPPO Watch2 OW20W1_11_A.92 only. This module contains no NFC, QQ or WatchHide code.
 // Both blocks are gated by Settings.System codex_widgets_enabled == 1.
+(function () {
+function detectProfile() {
+  if (globalThis.__owTestProfile) return String(globalThis.__owTestProfile);
+  try {
+    return String(Java.use('android.os.Build').MODEL.value) === 'OWW211' ? 'ow3p' : 'ow2';
+  } catch (_) {
+    return 'ow2';
+  }
+}
+const WIDGET_SPECS = {
+  ow2: { allowlistMode: 'singletonMethod', registryClass: 'e.e.c.b.n.b', discoveryMode: 'javaChoose' },
+  ow3p: { allowlistMode: 'staticHolder', registryClass: 'w3.a$a', discoveryMode: 'wmgWalk' }
+};
+
 Java.perform(function () {
   const runtime = globalThis.__watchWorkshop;
   if (!runtime || !runtime.enabled('widgets')) return;
   const Log = Java.use('android.util.Log');
   try {
-    const Registry = Java.use('e.e.c.b.n.b');
-    const registry = Registry.a.overload().call(Registry);
-    const field = registry.getClass().getDeclaredField('a');
-    field.setAccessible(true);
-    const list = Java.cast(field.get(registry), Java.use('java.util.List'));
+    const SPEC = WIDGET_SPECS[detectProfile()] || WIDGET_SPECS.ow2;
     const pkg = Java.use('java.lang.String').$new('dev.codex.watchworkshop');
-    if (!list.contains(pkg)) list.add(pkg);
-    const allowed = Registry.a.overload('java.lang.String').call(registry, pkg);
-    if (!allowed) throw new Error('OWOrnate package was not admitted');
-    Log.i('OWOrnateWidgetHost', 'v11 allowlist ready');
+    if (SPEC.allowlistMode === 'staticHolder') {
+      const holderCls = Java.use(SPEC.registryClass).class;
+      const fInst = holderCls.getDeclaredField('a');
+      fInst.setAccessible(true);
+      const registry = fInst.get(null);
+      const field = registry.getClass().getDeclaredField('a');
+      field.setAccessible(true);
+      const list = Java.cast(field.get(registry), Java.use('java.util.List'));
+      if (!list.contains(pkg)) list.add(pkg);
+      if (!list.contains(pkg)) throw new Error('OWOrnate package was not admitted');
+      Log.i('OWOrnateWidgetHost', 'ow3p allowlist ready');
+    } else {
+      const Registry = Java.use(SPEC.registryClass);
+      const registry = Registry.a.overload().call(Registry);
+      const field = registry.getClass().getDeclaredField('a');
+      field.setAccessible(true);
+      const list = Java.cast(field.get(registry), Java.use('java.util.List'));
+      if (!list.contains(pkg)) list.add(pkg);
+      const allowed = Registry.a.overload('java.lang.String').call(registry, pkg);
+      if (!allowed) throw new Error('OWOrnate package was not admitted');
+      Log.i('OWOrnateWidgetHost', 'v11 allowlist ready');
+    }
   } catch (error) {
     Log.e('OWOrnateWidgetHost', String(error));
     runtime.report('widgets', error);
@@ -97,17 +125,53 @@ Java.perform(function () {
       }
     }
 
+    const SPEC = WIDGET_SPECS[detectProfile()] || WIDGET_SPECS.ow2;
     let seen = 0;
-    Java.choose('com.heytap.wearable.launcher.quickcenter.view.QuickCenterView', {
-      onMatch: function (v) {
-        if (seen++) return;
-        const kept = Java.retain(v);
-        Java.scheduleOnMainThread(function () {
-          try { apply(kept, 'attach'); } catch (e) { qerr(e); } finally { kept.$dispose(); }
-        });
-      },
-      onComplete: function () { qlog('existing QuickCenterView=' + seen); }
-    });
+    if (SPEC.discoveryMode === 'javaChoose') {
+      Java.choose('com.heytap.wearable.launcher.quickcenter.view.QuickCenterView', {
+        onMatch: function (v) {
+          if (seen++) return;
+          const kept = Java.retain(v);
+          Java.scheduleOnMainThread(function () {
+            try { apply(kept, 'attach'); } catch (e) { qerr(e); } finally { kept.$dispose(); }
+          });
+        },
+        onComplete: function () { qlog('existing QuickCenterView=' + seen); }
+      });
+    } else {
+      Java.scheduleOnMainThread(function () {
+        try {
+          const ViewGroup = Java.use('android.view.ViewGroup');
+          const ArrayList = Java.use('java.util.ArrayList');
+          const wmg = Java.use('android.view.WindowManagerGlobal').getInstance();
+          let cls = wmg.getClass();
+          let mViewsField = null;
+          while (cls && !mViewsField) {
+            try { mViewsField = cls.getDeclaredField('mViews'); } catch (_) { cls = cls.getSuperclass(); }
+          }
+          if (!mViewsField) throw new Error('missing field mViews');
+          mViewsField.setAccessible(true);
+          const views = Java.cast(mViewsField.get(wmg), ArrayList);
+          const queue = [];
+          for (let i = 0; i < views.size(); i++) queue.push(views.get(i));
+          while (queue.length) {
+            const v = queue.shift();
+            if (String(v.getClass().getName()) === 'com.heytap.wearable.launcher.quickcenter.view.QuickCenterView') {
+              apply(Java.cast(v, QCV), 'attach');
+              seen++;
+              break;
+            }
+            if (ViewGroup.class.isInstance(v)) {
+              const vg = Java.cast(v, ViewGroup);
+              for (let j = 0; j < vg.getChildCount(); j++) queue.push(vg.getChildAt(j));
+            }
+          }
+          qlog('existing QuickCenterView=' + seen);
+        } catch (e) {
+          qerr(e);
+        }
+      });
+    }
 
     function hookShow(name) {
       const m = QCV[name].overload();
@@ -124,3 +188,4 @@ Java.perform(function () {
     runtime.report('widgets', e);
   }
 });
+})();

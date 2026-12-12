@@ -124,7 +124,8 @@ foreach($basePath in @($bundle,$source)){
 # Windows PowerShell 5.1 needs a UTF-8 BOM for scripts containing Chinese text.
 Get-ChildItem -LiteralPath $releaseFull -Recurse -File -Filter '*.ps1'|ForEach-Object{$scriptText=[IO.File]::ReadAllText($_.FullName,[Text.Encoding]::UTF8);[IO.File]::WriteAllText($_.FullName,$scriptText,[Text.UTF8Encoding]::new($true))}
 $files=@(Get-ChildItem -LiteralPath "$bundle/payload","$bundle/tools","$bundle/licenses" -File -Recurse|ForEach-Object{[ordered]@{path=$_.FullName.Substring($bundle.Length+1).Replace('\','/');sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant();bytes=$_.Length}})
-$manifest=[ordered]@{version=$version;versionCode=$versionCode;apk=$apkName;channel='candidate';helperVersion=6;protocol=1;externalAdb=[bool]$ExternalAdb;files=$files}
+$releaseChannel=if($version -match '-rc|-alpha|-beta'){'candidate'}else{'release'}
+$manifest=[ordered]@{version=$version;versionCode=$versionCode;apk=$apkName;channel=$releaseChannel;helperVersion=6;protocol=1;externalAdb=[bool]$ExternalAdb;files=$files}
 [IO.File]::WriteAllText("$bundle/manifest.json",($manifest|ConvertTo-Json -Depth 7),[Text.UTF8Encoding]::new($false))
 foreach($repo in @($source,$monet)){
     $secretFiles=@(Get-ChildItem -LiteralPath $repo -Recurse -File|Where-Object{$_.Name -match '\.(jks|keystore|pk8|pem|der|p12)$' -or $_.Name -eq 'adbkey' -or $_.Name -match 'signing.*properties'})

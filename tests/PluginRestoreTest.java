@@ -57,6 +57,7 @@ final class PluginRestoreTest {
         restoreFailureKeepsIntentAndError();
         restoreStatusMismatchFails();
         commandAllowsRestore();
+        bootCompatibilityChecks();
 
         System.out.println("PluginRestoreTest: OK (" + cases + " cases, " + checks
                 + " checks)");
@@ -309,6 +310,43 @@ final class PluginRestoreTest {
                 Collections.<String, String>emptyMap()), "restore must reject extra actions",
                 null);
         finish("restore command is fixed");
+    }
+
+    private static void bootCompatibilityChecks() throws Exception {
+        PluginManifest ow2Only = PluginManifest.parse(shellManifest(ID, ",\"restoreOnBoot\":true"));
+        PluginManifest dual = PluginManifest.parse("{\"schemaVersion\":1,\"runtime\":\"shell-v1\","
+                + "\"permissions\":[\"root\"],"
+                + "\"devices\":[{\"model\":\"OW20W1\",\"firmware\":\"OW20W1_11_A.92\",\"sdk\":27,\"abi\":\"armeabi-v7a\"},"
+                + "{\"model\":\"OWW211\",\"firmware\":\"OWW211_11_A.142\",\"sdk\":30,\"abi\":\"armeabi-v7a\"}],"
+                + "\"id\":\"" + ID + "\",\"name\":\"Restore Test\","
+                + "\"description\":\"Local JVM test\",\"versionName\":\"1.0.0\","
+                + "\"versionCode\":1,\"restoreOnBoot\":true,\"settings\":[]}");
+        PluginManifest.DeviceTarget ow2 = new PluginManifest.DeviceTarget(
+                "OW20W1", "OW20W1_11_A.92", 27, "armeabi-v7a");
+        PluginManifest.DeviceTarget ow3p = new PluginManifest.DeviceTarget(
+                "OWW211", "OWW211_11_A.142", 30, "armeabi-v7a");
+
+        CurrentDevice.setForTest(null);
+        check(CurrentDevice.detect() == null, "desktop stub detect returns null");
+        check(PluginImportState.bootIncompatibleReason(ow2Only, CurrentDevice.detect()) == null,
+                "boot compatibility allows null desktop device");
+
+        try {
+            CurrentDevice.setForTest(ow2);
+            check(PluginImportState.bootIncompatibleReason(ow2Only, CurrentDevice.detect()) == null,
+                    "boot compatibility allows matching OW2 device");
+
+            CurrentDevice.setForTest(ow3p);
+            String reason = PluginImportState.bootIncompatibleReason(ow2Only, CurrentDevice.detect());
+            equal("此插件仅支持 OW20W1 / A.92，当前设备为 OWW211 / A.142", reason,
+                    "boot compatibility rejects OW3P on OW2-only plugin with clear message");
+            check(PluginImportState.bootIncompatibleReason(dual, CurrentDevice.detect()) == null,
+                    "boot compatibility allows dual-device plugin on OW3P");
+        } finally {
+            CurrentDevice.setForTest(null);
+        }
+        check(CurrentDevice.detect() == null, "CurrentDevice resets to null after boot check");
+        finish("boot compatibility checks");
     }
 
     private static Fixture fixture(String name, boolean restoreOnBoot) throws Exception {

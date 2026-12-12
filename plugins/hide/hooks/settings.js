@@ -4,8 +4,25 @@
 // plugin.io 只由本机测试提供。
 const CONFIG_PATH = '/data/local/tmp/owornate-plugins/' + plugin.id + '/config.json';
 const STATE_KEY = 'owornate_hide_state';
-const TITLES = ['网络与连接', 'eSIM管理'];
-const RESOURCE_NAMES = ['network_connected', 'hey_esim_manager'];
+const TITLES = ['网络与连接', 'eSIM管理', '连接与共享', 'WLAN'];
+const RESOURCE_NAMES = ['network_connected', 'hey_esim_manager', 'heytap_connect', 'heytap_wlan'];
+function detectProfile() {
+  if (globalThis.__owTestProfile) return String(globalThis.__owTestProfile);
+  try {
+    return String(Java.use('android.os.Build').MODEL.value) === 'OWW211' ? 'ow3p' : 'ow2';
+  } catch (_) {
+    return 'ow2';
+  }
+}
+const SPECS = {
+  ow2: { discoveryMode: 'javaChoose' },
+  ow3p: { discoveryMode: 'onResumeOnly' }
+};
+const PROFILE = detectProfile();
+const SPEC = SPECS[PROFILE] || SPECS.ow2;
+if (typeof plugin.expose === 'function') {
+  plugin.expose({ SPECS: SPECS, detectProfile: detectProfile });
+}
 
 const Main = Java.use('com.android.settings.heytap.SettingsMainActivity');
 const Adapter = Java.use('com.android.settings.heytap.dashboard.DashboardWatchAdapter');
@@ -104,14 +121,16 @@ function refresh(activity) {
   writeLive();
 }
 
-Java.choose('com.android.settings.heytap.SettingsMainActivity', {
-  onMatch: function (activity) {
-    if (current !== null) return 'stop';
-    current = Java.retain(activity);
-    return 'stop';
-  },
-  onComplete: function () {}
-});
+if (SPEC.discoveryMode === 'javaChoose') {
+  Java.choose('com.android.settings.heytap.SettingsMainActivity', {
+    onMatch: function (activity) {
+      if (current !== null) return 'stop';
+      current = Java.retain(activity);
+      return 'stop';
+    },
+    onComplete: function () {}
+  });
+}
 
 const onResume = Main.onResume.overload();
 onResume.implementation = function () {

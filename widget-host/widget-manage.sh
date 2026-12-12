@@ -174,15 +174,16 @@ SYSTEMUI_COMMIT_SHA=bb12a5ef0b3c2aa39898dba7462388975dc0e2903b082b8ca7c2aa4c3c21
 QQ_BASE_KNOWN=a7670883f53fd663c23b869194e398b1c38fd8efc92302acd2d8cb810fded5fb
 
 safe_id() {
-    local id=$1 part old_ifs=$IFS
+    local id=$1 part rest
     [ ${#id} -le 80 ] || return 1
     case "$id" in ''|.*|*.|*..*|*[!a-z0-9._-]*) return 1;; esac
-    IFS=.
-    set -- $id
-    IFS=$old_ifs
-    [ $# -ge 2 ] || return 1
-    for part do
+    case "$id" in *.*) ;; *) return 1;; esac
+    rest=$id
+    while :; do
+        part=${rest%%.*}
         case "$part" in ''|[!a-z0-9]*|*[!a-z0-9]|*[!a-z0-9_-]*) return 1;; esac
+        [ "$part" = "$rest" ] && break
+        rest=${rest#*.}
     done
     case "$id" in monet|widgets|capture|dev.owornate.monet|dev.owornate.widgets|dev.owornate.capture|monet.disabled|widgets.disabled|capture.disabled) return 1;; esac
     return 0
@@ -632,7 +633,9 @@ rollback_v13() {
 }
 
 [ "$(id -u)" = 0 ] || fail ROOT_REQUIRED
-[ "$(getprop ro.product.model)" = OW20W1 ] && [ "$(getprop ro.build.display.id)" = OW20W1_11_A.92 ] || fail DEVICE_UNSUPPORTED
+owModel=$(getprop ro.product.model)
+owDisp=$(getprop ro.build.display.id)
+{ [ "$owModel" = OW20W1 ] && [ "$owDisp" = OW20W1_11_A.92 ]; } || { [ "$owModel" = OWW211 ] && [ "$owDisp" = OWW211_11_A.142 ]; } || fail DEVICE_UNSUPPORTED
 [ "${1:-}" != systemui-base-install ] || { systemui_base_install "${2:-}"; exit 0; }
 # Fresh/standalone users use the APK-owned runtime. Existing shared installations
 # keep their established supervisor and Hook; never inject a second runtime.

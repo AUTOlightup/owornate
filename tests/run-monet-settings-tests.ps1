@@ -36,12 +36,13 @@ New-Item -ItemType Directory -Path $classes -Force | Out-Null
 New-Item -ItemType Directory -Path $runtime -Force | Out-Null
 
 $production = @(
-    'PluginManifest.java', 'PluginRepository.java', 'PluginRunner.java',
+    'PluginManifest.java', 'PluginRepository.java', 'PluginRunner.java', 'CurrentDevice.java',
     'ExternalPlugins.java', 'AppHooks.java', 'RuntimeErrors.java', 'CaptureSettings.java', 'MonetSettings.java',
     'ThemeConfig.java', 'ModuleState.java'
 ) | ForEach-Object { Join-Path $projectRoot ('src/dev/codex/watchworkshop/' + $_) }
 $stubs = @(
     'launcher-stubs/android/content/Context.java',
+    'launcher-stubs/android/os/Build.java',
     'launcher-stubs/dev/codex/watchworkshop/RuntimeSupport.java',
     'launcher-stubs/dev/codex/watchworkshop/RootShell.java',
     'launcher-stubs/dev/codex/watchworkshop/AdbClient.java',

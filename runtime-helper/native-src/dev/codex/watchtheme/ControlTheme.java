@@ -25,6 +25,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
@@ -98,7 +99,7 @@ public final class ControlTheme {
       });
       manager.getMethod("a",listener).invoke(manager.getMethod("d").invoke(null),candidate);
       faceListener=candidate;
-    }catch(Exception e){fail("face listener",e);}
+    }catch(ClassNotFoundException ignored){}catch(Exception e){fail("face listener",e);}
     request();
   }
 
@@ -172,7 +173,7 @@ public final class ControlTheme {
       draws=()->{
         if(stopped)return true;
         View current=root.get();boolean visible=current!=null&&current.isShown()&&current.getGlobalVisibleRect(visibleRect);
-        if(visible){if(!wasVisible)request();apply();}
+        if(visible){if(!wasVisible){collect(current);request();}apply();}
         wasVisible=visible;return true;
       };
       view.getViewTreeObserver().addOnPreDrawListener(draws);
@@ -249,13 +250,21 @@ public final class ControlTheme {
   }
 
   private final class Tile {
-    final WeakReference<View> view;final boolean toggle;final Field on,off,icon,progress;final int originalOn,originalOff;
+    final WeakReference<View> view;final boolean toggle;final Field on,off,icon,progress;final Method progressPx;final int originalOn,originalOff;
     final ControlCorners.Tile shape;
     Drawable originalIcon,originalProgress;TintIcon wrapped;int progressSeed;
     Tile(View view,boolean toggle)throws Exception {
       this.view=new WeakReference<>(view);this.toggle=toggle;
       shape=corners.bind(view);
-      on=toggle?field(view,"a"):null;off=toggle?field(view,"b"):null;icon=field(view,toggle?"c":"c");progress=toggle?null:field(view,"mProgressDrawable");
+      if(toggle){
+        on=field(view,"a");off=field(view,"b");icon=field(view,"c");progress=null;
+        progressPx=optionalIntMethod(view,"getProgress");
+      }else{
+        on=null;off=null;progressPx=null;
+        Field iconD=optionalDrawableField(view,"d");
+        if(iconD!=null){icon=iconD;progress=field(view,"c");}
+        else{icon=field(view,"c");progress=field(view,"mProgressDrawable");}
+      }
       originalOn=toggle?on.getInt(view):0;originalOff=toggle?off.getInt(view):0;
     }
     boolean apply()throws Exception {
@@ -264,8 +273,8 @@ public final class ControlTheme {
       Drawable current=(Drawable)icon.get(owner);
       if(original){if(current==wrapped){originalIcon.clearColorFilter();originalIcon.setCallback(owner);icon.set(owner,originalIcon);wrapped=null;changed=true;}if(originalProgress!=null){originalProgress.clearColorFilter();originalProgress=null;progressSeed=0;changed=true;}}
       else {
-        if(current!=null&&current!=wrapped){originalIcon=current;wrapped=new TintIcon(current.mutate(),owner,toggle);wrapped.setCallback(owner);icon.set(owner,wrapped);changed=true;}
-        if(!toggle){Drawable p=(Drawable)progress.get(owner);if(p!=null&&(p!=originalProgress||progressSeed!=palette.seed)){originalProgress=p;progressSeed=palette.seed;p.mutate().setColorFilter(palette.track,PorterDuff.Mode.SRC_IN);changed=true;}}
+        if(current!=null&&current!=wrapped){originalIcon=current;wrapped=new TintIcon(current.mutate(),owner,toggle,progressPx);wrapped.setCallback(owner);icon.set(owner,wrapped);changed=true;}
+        if(!toggle){Drawable p=(Drawable)progress.get(owner);if(p!=null&&(p!=originalProgress||progressSeed!=palette.seed)){Drawable m=p.mutate();if(m!=p)progress.set(owner,m);originalProgress=m;progressSeed=palette.seed;m.setColorFilter(palette.track,PorterDuff.Mode.SRC_IN);changed=true;}}
       }
       if(wrapped!=null&&wrapped.seed!=palette.seed){wrapped.seed=palette.seed;wrapped.color=0;changed=true;}
       if(changed)owner.invalidate();return changed;
@@ -273,9 +282,15 @@ public final class ControlTheme {
   }
 
   private final class TintIcon extends Drawable implements Drawable.Callback {
-    final Drawable drawable;final WeakReference<View> owner;final boolean toggle;int color,seed;
-    TintIcon(Drawable drawable,View view,boolean toggle){this.drawable=drawable;this.owner=new WeakReference<>(view);this.toggle=toggle;drawable.setCallback(this);}
-    public void draw(Canvas canvas){View v=owner.get();int next=toggle&&v instanceof Checkable&&((Checkable)v).isChecked()?palette.onActive:palette.onOff;if(next!=color){drawable.setColorFilter(next,PorterDuff.Mode.SRC_IN);color=next;}drawable.setBounds(getBounds());drawable.draw(canvas);}
+    final Drawable drawable;final WeakReference<View> owner;final boolean toggle;final Method progressPx;int color,seed;
+    TintIcon(Drawable drawable,View view,boolean toggle,Method progressPx){this.drawable=drawable;this.owner=new WeakReference<>(view);this.toggle=toggle;this.progressPx=progressPx;drawable.setCallback(this);}
+    private boolean isActive(View v){
+      if(!toggle||v==null)return false;
+      if(v instanceof Checkable&&((Checkable)v).isChecked())return true;
+      if(progressPx!=null&&v.getHeight()>0){try{return ((Integer)progressPx.invoke(v)).intValue()>=v.getHeight()/2;}catch(Exception ignored){}}
+      return false;
+    }
+    public void draw(Canvas canvas){View v=owner.get();int next=isActive(v)?palette.onActive:palette.onOff;if(next!=color){drawable.setColorFilter(next,PorterDuff.Mode.SRC_IN);color=next;}drawable.setBounds(getBounds());drawable.draw(canvas);}
     public void setAlpha(int alpha){drawable.setAlpha(alpha);}
     public int getAlpha(){return drawable.getAlpha();}
     public void setColorFilter(ColorFilter filter){drawable.setColorFilter(filter);color=0;}
@@ -293,6 +308,8 @@ public final class ControlTheme {
   }
 
   private static Field field(Object value,String name)throws Exception {for(Class<?> c=value.getClass();c!=null;c=c.getSuperclass())try{Field f=c.getDeclaredField(name);f.setAccessible(true);return f;}catch(NoSuchFieldException ignored){}throw new NoSuchFieldException(name);}
+  private static Field optionalDrawableField(Object value,String name){for(Class<?> c=value.getClass();c!=null;c=c.getSuperclass())try{Field f=c.getDeclaredField(name);if(Drawable.class.isAssignableFrom(f.getType())){f.setAccessible(true);return f;}}catch(NoSuchFieldException ignored){}return null;}
+  private static Method optionalIntMethod(Object value,String name){try{Method m=value.getClass().getMethod(name);return m.getReturnType()==int.class?m:null;}catch(NoSuchMethodException ignored){return null;}}
   private static String hex(int color){return String.format("#%06X",color&0xffffff);}
   private void fail(String where,Exception e){error=where+": "+e;Log.e(TAG,error,e);}
   private JSONObject describe() {

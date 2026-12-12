@@ -1,5 +1,15 @@
 # 版本记录
 
+## 1.1.0 / code48 — 双机型统一支持（OPPO Watch 2 & OPPO Watch 3 Pro）
+
+- **双机型统一支持与门禁**：`plugin.json` 新增 `devices` 数组声明与多机型运行时门禁（向后兼容单 `device`）。6 份公开插件统一单包同时支持 `OW20W1 / OW20W1_11_A.92`（Android 8.1 / Frida 16）与 `OWW211 / OWW211_11_A.142`（Android 11 / Frida 17 + `java-bridge-shim`）；不兼容包自动拦截并清理残留，绝不连坐其他兼容插件。
+- **跨机型 Hook 映射表驱动与隔离**：全部公开插件脚本收拢为顶部 `detectProfile()` + `SPECS` 映射表驱动，消除分散的机型判断；`widgets` 与 `capture` 补齐外层 IIFE 作用域隔离。
+- **双机实机修复与稳定化**：
+  - 修复 Android `mksh` 下 `safe_id()` 破坏全局 `IFS` 导致的 `app-v1` 运行环境误判（保留旧版 `runtime-service.sh` 摘要识别实现平滑热升）；
+  - 修复 OW3P 截屏/录屏控制中心收起（`autoCloseDrawer`）与 `CircleImageView2` 双参构造器、录屏中途停止约 1.3s 响应；
+  - 修复 OW3P `hide` 通过 `StatusPanelView.a` 捕获控制中心、`f0()` 磁贴高亮即时刷新及 Frida 17 下 `alipay-global` 注入超时放宽。
+- **统一插件版本**：`monet 1.1.3`、`widgets 1.0.2`、`capture 1.1.2`、`hide 1.1.2`、`storage-threshold 1.0.2`、`alipay-global 0.2.3`。
+
 ## 1.0.1-rc36 / code45 — 导航拆平、在线插件商店与队列解耦
 
 - **导航拆平与 Activity 拆分**：移除 `MainActivity` 内部 `PageRegistry` / `stack` 假 SPA 栈与 `returnPluginListPage` 乒乓补丁，拆分为独立 `MonetActivity`、`WidgetActivity`、`SettingsActivity`、`PluginImportActivity` 与 `StoreActivity`，统一回归标准 Android Activity 返回栈。

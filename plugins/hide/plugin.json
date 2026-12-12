@@ -4,17 +4,25 @@
   "permissions": [
     "root"
   ],
-  "device": {
-    "model": "OW20W1",
-    "firmware": "OW20W1_11_A.92",
-    "sdk": 27,
-    "abi": "armeabi-v7a"
-  },
+  "devices": [
+    {
+      "model": "OW20W1",
+      "firmware": "OW20W1_11_A.92",
+      "sdk": 27,
+      "abi": "armeabi-v7a"
+    },
+    {
+      "model": "OWW211",
+      "firmware": "OWW211_11_A.142",
+      "sdk": 30,
+      "abi": "armeabi-v7a"
+    }
+  ],
   "id": "dev.owornate.hide",
   "name": "一键隐藏",
   "description": "一键隐藏应用、格子与网络图标，可选清通知",
-  "versionName": "1.1.1",
-  "versionCode": 12,
+  "versionName": "1.1.2",
+  "versionCode": 13,
   "statePublisher": "hide-v1",
   "settings": [],
   "page": {

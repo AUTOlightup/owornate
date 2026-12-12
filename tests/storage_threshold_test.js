@@ -5,6 +5,7 @@ const path = require('node:path');
 const os = require('node:os');
 const { execFileSync } = require('node:child_process');
 
+const assert = require('node:assert/strict');
 let passed = 0;
 let failed = 0;
 function check(value, name) {
@@ -15,6 +16,28 @@ function check(value, name) {
     failed++;
     console.log('FAIL ' + name);
   }
+}
+function assertSpecShape(ow2Spec, ow3pSpec, label) {
+  const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+  assert.ok(isObj(ow2Spec) && isObj(ow3pSpec), label + ': specs must be objects');
+  const ow2Keys = Object.keys(ow2Spec).sort();
+  const ow3pKeys = Object.keys(ow3pSpec).sort();
+  assert.deepEqual(ow2Keys, ow3pKeys, label + ': key sets must match');
+  for (const key of ow2Keys) {
+    const a = ow2Spec[key], b = ow3pSpec[key], sub = label + '.' + key;
+    if (a === null || b === null) continue;
+    if (Array.isArray(a) || Array.isArray(b)) {
+      assert.ok(Array.isArray(a) && Array.isArray(b), sub + ': array mismatch');
+      continue;
+    }
+    if (typeof a === 'object' || typeof b === 'object') {
+      assertSpecShape(a, b, sub);
+    } else {
+      assert.equal(typeof a, typeof b, sub + ': primitive type mismatch');
+    }
+  }
+  passed++;
+  console.log('PASS ' + label + ' shape symmetry');
 }
 
 function method(fn) {
@@ -63,11 +86,11 @@ function createHookHarness(options) {
       overload: () => bFindNext
     }
   };
-  const StorageService = {
-    h: {
-      overload: () => hShow
-    }
-  };
+  const isOw3p = o.profile === 'ow3p';
+  const StorageService = isOw3p ? { i: { overload: () => hShow } } : { h: { overload: () => hShow } };
+  const thresholdCls = isOw3p ? 'c.f.b.e.i.b.c' : 'b.e.a.p.k.j.b';
+  const serviceCls = isOw3p ? 'c.f.b.e.i.m' : 'b.e.a.p.k.h';
+  const showMethodName = isOw3p ? 'i' : 'h';
   const resolver = {
     registerContentObserver: {
       overload: () => function (_uri, _notify, obs) { h.observer = obs; }
@@ -106,8 +129,8 @@ function createHookHarness(options) {
         'java.io.File': File,
         'java.io.FileOutputStream': FileOutputStream,
         'java.lang.String': JavaString,
-        'b.e.a.p.k.j.b': B,
-        'b.e.a.p.k.h': StorageService,
+        [thresholdCls]: B,
+        [serviceCls]: StorageService,
         'android.os.Handler': { $new: () => ({}) },
         'android.os.Looper': { getMainLooper: () => ({}) },
         'android.database.ContentObserver': function () {}
@@ -136,15 +159,22 @@ function createHookHarness(options) {
     + hookSource + '\n});\n';
   const sandbox = { Java, globalThis: null, console };
   sandbox.globalThis = sandbox;
+  if (o.profile) sandbox.__owTestProfile = o.profile;
+  let exposed = null;
   sandbox.__watchWorkshopSystemUI = {
     register(id, factory) {
-      factory({ id, context, report: e => h.reports.push(String(e)) });
+      factory({ id, context, report: e => h.reports.push(String(e)), expose: v => { exposed = Object.assign(exposed || {}, v); } });
     }
   };
-  vm.runInNewContext(wrapped, sandbox);
+  try {
+    vm.runInNewContext(wrapped, sandbox);
+  } finally {
+    delete sandbox.__owTestProfile;
+  }
+  h.exposed = exposed;
   h.callInitial = B.b.overload().implementation;
   h.callFindNext = B.a.overload('android.content.Context').implementation;
-  h.callShowIfNeeded = StorageService.h.overload().implementation;
+  h.callShowIfNeeded = StorageService[showMethodName].overload().implementation;
   return h;
 }
 
@@ -306,6 +336,16 @@ check(h2.origShowCalls === 0, 'hot-reload suppressPopup=true suppresses StorageS
 
 const h3 = createHookHarness({ policy: '{"version":1,"enabled":true,"thresholdMb":999,"suppressPopup":false}' });
 check(h3.callInitial() === 524288000 && h3.reports.length === 0, 'malformed/out-of-range policy fails safe to passthrough');
+assertSpecShape(h3.exposed.SPECS.ow2, h3.exposed.SPECS.ow3p, 'storage-threshold/systemui SPECS');
+
+const h4 = createHookHarness({
+  profile: 'ow3p',
+  policy: '{"version":1,"enabled":true,"thresholdMb":30,"suppressPopup":true}',
+  usableBytes: 100 * 1048576
+});
+check(h4.callInitial() === 30 * 1048576 && h4.callFindNext({}) === 30 * 1048576, 'ow3p profile overrides threshold classes cleanly');
+h4.callShowIfNeeded();
+check(h4.origShowCalls === 0, 'ow3p profile suppresses StorageService.i()');
 
 // Part B: control.sh execution tests
 runControlTests();

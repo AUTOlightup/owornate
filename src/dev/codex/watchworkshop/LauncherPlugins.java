@@ -22,13 +22,14 @@ final class LauncherPlugins {
     static void prepare(Context context) throws IOException {
         PluginRepository repository = ExternalPlugins.repository(context);
         File source = new File(context.getFilesDir(), "monet/plugins");
+        PluginManifest.DeviceTarget currentDevice = CurrentDevice.detect();
         for (String feature : FEATURES) {
             PluginManifest manifest = repository.load(id(feature));
             File directory = new File(source, feature);
             if (Files.isSymbolicLink(directory.toPath())) throw new IOException("插件载荷目录不能是符号链接");
-            if (manifest == null) {
-                Files.deleteIfExists(new File(directory, "hook.js").toPath());
-                Files.deleteIfExists(new File(directory, "theme.jar").toPath());
+            if (manifest == null || (currentDevice != null && !manifest.supportsDevice(currentDevice))) {
+                deleteStagedFile(new File(directory, "hook.js"));
+                deleteStagedFile(new File(directory, "theme.jar"));
                 continue;
             }
             if (!"launcher-v1".equals(manifest.runtime)) throw new IOException("内置功能标识被其他协议占用");
@@ -44,16 +45,19 @@ final class LauncherPlugins {
             // systemui -> systemui.js. A module may contain only one or two of these targets.
             boolean app = AppHooks.handles(manifest);
             if (!manifest.launcherExtension() && !app) continue;
-            present.add(manifest.id);
             File directory = new File(source, manifest.id);
+            if (currentDevice != null && !manifest.supportsDevice(currentDevice)) {
+                deleteStagedDirectory(directory);
+                continue;
+            }
+            present.add(manifest.id);
             if (Files.isSymbolicLink(directory.toPath())) throw new IOException("插件载荷目录不能是符号链接");
             if (!directory.isDirectory() && !directory.mkdirs()) throw new IOException("无法准备插件载荷");
             File hook = new File(directory, "hook.js");
             if (app && manifest.targets.contains(PluginManifest.TARGET_LAUNCHER)) {
                 writeIfChanged(hook, repository.payload(manifest.id, PluginManifest.hookFile(PluginManifest.TARGET_LAUNCHER)));
             } else if (app) {
-                if (Files.isSymbolicLink(hook.toPath())) throw new IOException("插件载荷不能是符号链接");
-                Files.deleteIfExists(hook.toPath());
+                deleteStagedFile(hook);
             } else {
                 writeIfChanged(hook, repository.payload(manifest.id, "hook.js"));
             }
@@ -61,28 +65,35 @@ final class LauncherPlugins {
             if (app && manifest.targets.contains(PluginManifest.TARGET_SETTINGS)) {
                 writeIfChanged(settings, repository.payload(manifest.id, PluginManifest.hookFile(PluginManifest.TARGET_SETTINGS)));
             } else {
-                if (Files.isSymbolicLink(settings.toPath())) throw new IOException("插件载荷不能是符号链接");
-                Files.deleteIfExists(settings.toPath());
+                deleteStagedFile(settings);
             }
             File systemui = new File(directory, "systemui.js");
             if (app && manifest.targets.contains(PluginManifest.TARGET_SYSTEMUI)) {
                 writeIfChanged(systemui, repository.payload(manifest.id, PluginManifest.hookFile(PluginManifest.TARGET_SYSTEMUI)));
             } else {
-                if (Files.isSymbolicLink(systemui.toPath())) throw new IOException("插件载荷不能是符号链接");
-                Files.deleteIfExists(systemui.toPath());
+                deleteStagedFile(systemui);
             }
         }
         File[] directories = source.listFiles();
         if (directories != null) for (File directory : directories) {
             if (!PluginManifest.isSafeId(directory.getName()) || present.contains(directory.getName())) continue;
-            if (Files.isSymbolicLink(directory.toPath())) throw new IOException("插件载荷目录不能是符号链接");
-            Files.deleteIfExists(new File(directory, "hook.js").toPath());
-            Files.deleteIfExists(new File(directory, "settings.js").toPath());
-            Files.deleteIfExists(new File(directory, "systemui.js").toPath());
-            // Deployment payloads are separate; only remove the obsolete import staging directory.
-            if (directory.isDirectory() && directory.list() != null && directory.list().length == 0) {
-                Files.deleteIfExists(directory.toPath());
-            }
+            deleteStagedDirectory(directory);
+        }
+    }
+
+    private static void deleteStagedFile(File file) throws IOException {
+        if (Files.isSymbolicLink(file.toPath())) throw new IOException("插件载荷不能是符号链接");
+        Files.deleteIfExists(file.toPath());
+    }
+
+    private static void deleteStagedDirectory(File directory) throws IOException {
+        if (Files.isSymbolicLink(directory.toPath())) throw new IOException("插件载荷目录不能是符号链接");
+        deleteStagedFile(new File(directory, "hook.js"));
+        deleteStagedFile(new File(directory, "settings.js"));
+        deleteStagedFile(new File(directory, "systemui.js"));
+        // Deployment payloads are separate; only remove the obsolete import staging directory.
+        if (directory.isDirectory() && directory.list() != null && directory.list().length == 0) {
+            Files.deleteIfExists(directory.toPath());
         }
     }
 
@@ -224,6 +235,10 @@ final class LauncherPlugins {
         // Existing capture code acquires CaptureManager.class before RuntimeSupport.LOCK.
         // Keep that order for calls made through this new entry, too.
         synchronized (CaptureManager.class) { synchronized (RuntimeSupport.LOCK) {
+            if (action == Action.INSTALL || action == Action.ENABLE || action == Action.UPDATE) {
+                PluginManifest manifest = ExternalPlugins.repository(context).load(id(feature));
+                if (manifest != null) manifest.requireCompatibleDevice(CurrentDevice.detect());
+            }
             Snapshot before = read(context, feature);
             if (action == Action.REFRESH) return before;
             if (!before.actions().contains(action)) throw new IOException("当前状态不支持此操作");

@@ -1,11 +1,44 @@
 // launcher-v1: Monet entry. Public host API is globalThis.__watchWorkshop.
 (function () {
   const THEME_JAR = '/data/local/tmp/watchworkshop-runtime/theme.jar';
+  function detectProfile() {
+    if (globalThis.__owTestProfile) return String(globalThis.__owTestProfile);
+    try {
+      return String(Java.use('android.os.Build').MODEL.value) === 'OWW211' ? 'ow3p' : 'ow2';
+    } catch (_) {
+      return 'ow2';
+    }
+  }
+  const SPECS = {
+    ow2: {
+      classes: { panel: 'e.e.c.b.u.h.G', presenter: 'e.e.c.b.u.e.b' },
+      features: {
+        useJavaChoose: true,
+        hookRenderList: true,
+        useInitViewBus: false,
+        hookRefreshPages: false,
+        hookDetails: true,
+        walkWindowManager: false
+      }
+    },
+    ow3p: {
+      classes: { panel: 'm5.h', presenter: 'i5.b' },
+      features: {
+        useJavaChoose: false,
+        hookRenderList: false,
+        useInitViewBus: true,
+        hookRefreshPages: true,
+        hookDetails: false,
+        walkWindowManager: true
+      }
+    }
+  };
   function installThemeNow(Java, runtime) {
       if (!runtime.enabled('monet')) return;
       const Log = Java.use('android.util.Log');
-      const G = Java.use('e.e.c.b.u.h.G');
-      const Presenter = Java.use('e.e.c.b.u.e.b');
+      const SPEC = SPECS[detectProfile()] || SPECS.ow2;
+      const G = Java.use(SPEC.classes.panel);
+      const Presenter = Java.use(SPEC.classes.presenter);
       const View = Java.use('android.view.View');
       const Thread = Java.use('android.app.ActivityThread');
       const File = Java.use('java.io.File');
@@ -87,53 +120,110 @@
       }
 
       let found = 0;
-      Java.choose('e.e.c.b.u.h.G', {
-        onMatch: function (g) { if (found++ === 0) bind(g); },
-        onComplete: function () {}
-      });
+      if (SPEC.features.useJavaChoose) {
+        Java.choose(SPEC.classes.panel, {
+          onMatch: function (g) { if (found++ === 0) bind(g); },
+          onComplete: function () {}
+        });
+      }
 
-      const render = G.a.overload('java.util.concurrent.CopyOnWriteArrayList');
-      render.implementation = function (list) {
-        const result = render.call(this, list);
-        try { bind(this); } catch (error) { report(error); }
-        return result;
-      };
-      const init = G.initView.overload('android.view.View');
-      init.implementation = function (view) {
-        const result = init.call(this, view);
-        try { bind(this); } catch (error) { report(error); }
-        return result;
-      };
-      const details = Presenter.a.overload('android.view.View');
-      details.implementation = function (view) {
-        let bridge = null;
-        try {
-          bridge = ensure();
-          bridge.beginDetails();
-        } catch (error) {
-          report(error);
+      if (SPEC.features.hookRenderList) {
+        const render = G.a.overload('java.util.concurrent.CopyOnWriteArrayList');
+        render.implementation = function (list) {
+          const result = render.call(this, list);
+          try { bind(this); } catch (error) { report(error); }
+          return result;
+        };
+      }
+      if (!SPEC.features.useInitViewBus) {
+        const init = G.initView.overload('android.view.View');
+        init.implementation = function (view) {
+          const result = init.call(this, view);
+          try { bind(this); } catch (error) { report(error); }
+          return result;
+        };
+      } else {
+        let registry = globalThis.__ow3pControlHooks;
+        if (!registry) {
+          registry = { initViewInstalled: false, initViewListeners: [] };
+          globalThis.__ow3pControlHooks = registry;
         }
-        try {
-          const result = details.call(this, view);
-          try {
-            if (bridge) {
-              const data = field(this, 'f');
-              if (data) {
-                const rootView = field(data, 'a');
-                if (rootView) bridge.bindDetails(Java.cast(rootView, View));
-              }
+        registry.initViewListeners.push(function () {
+          try { bind(this); } catch (error) { report(error); }
+        });
+        if (!registry.initViewInstalled) {
+          registry.initViewInstalled = true;
+          const init = G.initView.overload('android.view.View');
+          init.implementation = function (view) {
+            const result = init.call(this, view);
+            const listeners = registry.initViewListeners;
+            for (let i = 0; i < listeners.length; i++) {
+              try { listeners[i].call(this, view); } catch (error) { report(error); }
             }
+            return result;
+          };
+        }
+      }
+      if (SPEC.features.hookRefreshPages) {
+        const refreshPages = G.k.overload();
+        refreshPages.implementation = function () {
+          const result = refreshPages.call(this);
+          try { bind(this); } catch (error) { report(error); }
+          return result;
+        };
+      }
+      if (SPEC.features.hookDetails) {
+        const details = Presenter.a.overload('android.view.View');
+        details.implementation = function (view) {
+          let bridge = null;
+          try {
+            bridge = ensure();
+            bridge.beginDetails();
           } catch (error) {
             report(error);
           }
-          return result;
-        } finally {
-          if (bridge) bridge.endDetails();
-        }
-      };
+          try {
+            const result = details.call(this, view);
+            try {
+              if (bridge) {
+                const data = field(this, 'f');
+                if (data) {
+                  const rootView = field(data, 'a');
+                  if (rootView) bridge.bindDetails(Java.cast(rootView, View));
+                }
+              }
+            } catch (error) {
+              report(error);
+            }
+            return result;
+          } finally {
+            if (bridge) bridge.endDetails();
+          }
+        };
+      }
 
       Java.scheduleOnMainThread(function () {
-        try { ensure(); } catch (error) { report(error); }
+        try {
+          ensure();
+          if (SPEC.features.walkWindowManager) {
+            const ViewGroup = Java.use('android.view.ViewGroup');
+            const wmg = Java.use('android.view.WindowManagerGlobal').getInstance();
+            const views = Java.cast(field(wmg, 'mViews'), Java.use('java.util.ArrayList'));
+            const queue = [];
+            for (let i = 0; i < views.size(); i++) queue.push(views.get(i));
+            while (queue.length) {
+              const v = queue.shift();
+              if (String(v.getClass().getName()) === SPEC.classes.panel) {
+                bind(Java.cast(v, G));
+                break;
+              }
+              if (ViewGroup.class.isInstance(v)) {
+                const vg = Java.cast(v, ViewGroup);
+                for (let j = 0; j < vg.getChildCount(); j++) queue.push(vg.getChildAt(j));
+              }
+            }
+          }
+        } catch (error) { report(error); }
       });
       if (typeof rpc !== 'undefined') {
         rpc.exports = Object.assign(rpc.exports || {}, {
