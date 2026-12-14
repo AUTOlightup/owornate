@@ -1,0 +1,150 @@
+/* 便携热点离线页：基于 /__owo/base.css 的小屏布局补充。 */
+button, input, label, .ow-row, .ow-button, .ow-switch, .preset-btn, .mini-btn {
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+}
+button:focus, input:focus, .ow-row:focus, .ow-button:focus, .ow-switch:focus, .preset-btn:focus, .mini-btn:focus {
+  outline: none;
+}
+button, label, .ow-row, .preset-btn, .mini-btn {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.state {
+  display: block;
+  margin: 2px 0 8px;
+  padding: 10px 12px;
+  border-radius: 18px;
+  background: var(--ow-surface);
+  border: 0.5px solid var(--ow-outline);
+}
+.state-title { display: block; font-size: 16px; font-weight: 500; }
+.state-detail { display: block; margin-top: 2px; color: var(--ow-muted); font-size: 11px; overflow-wrap: anywhere; }
+.state-detail:empty { display: none; }
+.state.active { background: var(--ow-accent-surface); border-color: var(--ow-select-ring); }
+.state.active .state-title { color: var(--ow-accent); }
+
+.action-row {
+  margin: 0 0 8px;
+}
+.action-row .ow-button { width: 100%; margin: 0; }
+
+.clients-summary {
+  padding: 8px 10px;
+  margin: 0 0 8px;
+  border-radius: 14px;
+  background: var(--ow-surface);
+  border: 0.5px solid var(--ow-outline);
+  font-size: 12px;
+  color: var(--ow-muted);
+}
+.clients-summary:empty { display: none; }
+.clients-empty {
+  padding: 14px 10px;
+  border-radius: 14px;
+  background: var(--ow-surface);
+  border: 0.5px solid var(--ow-outline);
+  text-align: center;
+  color: var(--ow-muted);
+  font-size: 12px;
+}
+
+.clients-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 8px;
+}
+.client-item {
+  padding: 8px 10px;
+  border-radius: 14px;
+  background: var(--ow-surface);
+  border: 0.5px solid var(--ow-outline);
+  font-size: 12px;
+}
+.client-name { display: block; font-weight: 500; }
+.client-meta { display: block; color: var(--ow-muted); font-size: 11px; }
+
+.field-box {
+  display: flex;
+  align-items: center;
+  min-height: 42px;
+  padding: 4px 10px;
+  margin: 0 0 6px;
+  border-radius: 14px;
+  background: var(--ow-surface);
+  border: 0.5px solid var(--ow-outline);
+}
+.field-box:focus-within {
+  border-color: var(--ow-select-ring);
+}
+.field-box input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ow-fg);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+}
+.mini-btn {
+  flex: none;
+  margin-left: 6px;
+  padding: 4px 8px;
+  border-radius: 10px;
+  border: 0.5px solid var(--ow-outline);
+  background: var(--ow-soft);
+  color: var(--ow-fg);
+  font: inherit;
+  font-size: 11px;
+}
+.mini-btn:active:not(:disabled) {
+  background: var(--ow-surface);
+}
+
+.chevron { flex: none; color: var(--ow-weak); font-size: 18px; }
+
+.preset-grid {
+  gap: 6px;
+  margin: 0 0 8px;
+}
+.preset-grid.grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+}
+.preset-grid.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+}
+.preset-grid.grid-flex-5 {
+  display: flex;
+  flex-wrap: wrap;
+}
+.preset-grid.grid-flex-5 .preset-btn {
+  flex: 1 1 30%;
+}
+.preset-btn {
+  min-height: 40px;
+  padding: 6px 4px;
+  border: 0.5px solid var(--ow-outline);
+  border-radius: 14px;
+  background: var(--ow-surface);
+  color: var(--ow-fg);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+}
+.preset-btn:active:not(:disabled) {
+  background: var(--ow-soft);
+}
+.preset-btn.selected {
+  background: var(--ow-accent-surface);
+  border-color: var(--ow-select-ring);
+  color: var(--ow-accent);
+}
+.preset-btn.selected:active:not(:disabled) {
+  opacity: 0.85;
+}
+.preset-btn:disabled { opacity: 0.5; }

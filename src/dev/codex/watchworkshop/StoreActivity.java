@@ -20,6 +20,7 @@ public final class StoreActivity extends WatchActivity {
         "dev.owornate.capture",
         "dev.owornate.hide",
         "dev.owornate.storage-threshold",
+        "dev.owornate.hotspot",
         "dev.owornate.alipay-global"
     };
 

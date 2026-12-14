@@ -58,6 +58,10 @@ import java.util.concurrent.Executors;
 public final class PluginPageActivity extends WatchActivity implements ModuleManagement {
     /** Page reads that need no root; root work stays on DeviceQueues.GENERAL. */
     private static final ExecutorService READS = Executors.newSingleThreadExecutor();
+    private static final java.util.concurrent.atomic.AtomicBoolean SERVICE_WORKERS_BLOCKED =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
+    private static volatile byte[] bridgeAsset;
+    private static volatile byte[] baseCssAsset;
     private static final String TAG = "OWPluginPage";
     private static final int ICON_PX = 96;
 
@@ -221,7 +225,8 @@ public final class PluginPageActivity extends WatchActivity implements ModuleMan
         renderHeader();
         publishStatus();
         Context app = getApplicationContext();
-        inBackground(DeviceQueues.GENERAL, () -> ExternalPlugins.run(app, id, action, null), (state, problem) -> {
+        ExecutorService queue = action.equals("status") ? DeviceQueues.PLUGIN_PAGE : DeviceQueues.GENERAL;
+        inBackground(queue, () -> ExternalPlugins.run(app, id, action, null), (state, problem) -> {
             busy = false;
             confirmed = problem == null;
             enabled = problem == null ? state : null;
@@ -284,6 +289,7 @@ public final class PluginPageActivity extends WatchActivity implements ModuleMan
 
     /** CSP already forbids workers; this also keeps any service worker off the network. */
     private static void blockServiceWorkers() {
+        if (!SERVICE_WORKERS_BLOCKED.compareAndSet(false, true)) return;
         ServiceWorkerController controller = ServiceWorkerController.getInstance();
         controller.getServiceWorkerWebSettings().setBlockNetworkLoads(true);
         controller.getServiceWorkerWebSettings().setAllowContentAccess(false);
@@ -399,8 +405,8 @@ public final class PluginPageActivity extends WatchActivity implements ModuleMan
                     if (file == null) return plain(404, "Not Found");
                     return response(route.value, new FileInputStream(file));
                 }
-                case BRIDGE: return response("bridge.js", getAssets().open("plugin-page/bridge.js"));
-                case BASE_CSS: return response("base.css", getAssets().open("plugin-page/base.css"));
+                case BRIDGE: return response("bridge.js", new ByteArrayInputStream(cachedAsset("plugin-page/bridge.js", true)));
+                case BASE_CSS: return response("base.css", new ByteArrayInputStream(cachedAsset("plugin-page/base.css", false)));
                 case ICON: {
                     byte[] png = icon(route.value);
                     return png == null ? plain(404, "Not Found")
@@ -412,6 +418,21 @@ public final class PluginPageActivity extends WatchActivity implements ModuleMan
             Log.w(TAG, "Page request failed: " + route.kind, problem);
             return plain(500, "Unavailable");
         }
+    }
+
+    private byte[] cachedAsset(String path, boolean isBridge) throws IOException {
+        byte[] cached = isBridge ? bridgeAsset : baseCssAsset;
+        if (cached != null) return cached;
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[4096];
+        try (InputStream in = getAssets().open(path)) {
+            int n;
+            while ((n = in.read(buf)) >= 0) out.write(buf, 0, n);
+        }
+        byte[] bytes = out.toByteArray();
+        if (isBridge) bridgeAsset = bytes;
+        else baseCssAsset = bytes;
+        return bytes;
     }
 
     private static WebResourceResponse response(String path, InputStream data) {
@@ -513,11 +534,11 @@ public final class PluginPageActivity extends WatchActivity implements ModuleMan
                 answer(generation, request.id, READS, this::apps);
                 return;
             case CONFIG_SAVE:
-                answer(generation, request.id, DeviceQueues.GENERAL,
+                answer(generation, request.id, DeviceQueues.PLUGIN_PAGE,
                         () -> ExternalPlugins.configure(app, id, request.config));
                 return;
             case INVOKE:
-                answer(generation, request.id, DeviceQueues.GENERAL,
+                answer(generation, request.id, DeviceQueues.PLUGIN_PAGE,
                         () -> ExternalPlugins.operate(app, id, request.operation));
                 return;
             default:

@@ -38,7 +38,7 @@ $alipayManifest=Get-Content -LiteralPath "$project/plugins/alipay-global/plugin.
 $alipayPackage=Join-Path $releaseFull ('alipay-global-'+$alipayManifest.versionName+'.owo')
 & (Join-Path $project 'plugins/alipay-global/build.ps1') -OutputFile $alipayPackage
 Copy-Item -LiteralPath $alipayPackage -Destination "$bundle/payload/plugins"
-foreach($prefix in @('monet-','widgets-','capture-','hide-','storage-threshold-','alipay-global-')){
+foreach($prefix in @('monet-','widgets-','capture-','hide-','storage-threshold-','hotspot-','alipay-global-')){
     $matched=@(Get-ChildItem -LiteralPath "$bundle/payload/plugins" -Filter ($prefix+'*.owo') -File | Where-Object {$_.Length -gt 0})
     if($matched.Count -ne 1){throw ('发布插件目录缺少或重复插件包: '+$prefix+'*.owo')}
 }

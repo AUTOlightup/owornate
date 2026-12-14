@@ -10,8 +10,20 @@ import java.util.Map;
 /** 外部插件只从应用私有安装目录执行；没有 exported shell/路径执行入口。 */
 final class ExternalPlugins {
     private static final Map<String, PluginRepository> REPOSITORIES = new HashMap<>();
+    private static final Map<String, Object> PLUGIN_LOCKS = new HashMap<>();
 
     private ExternalPlugins() {}
+
+    private static Object pluginLock(String id) {
+        synchronized (PLUGIN_LOCKS) {
+            Object lock = PLUGIN_LOCKS.get(id);
+            if (lock == null) {
+                lock = new Object();
+                PLUGIN_LOCKS.put(id, lock);
+            }
+            return lock;
+        }
+    }
 
     static PluginRepository repository(Context context) {
         File root = new File(context.getApplicationContext().getFilesDir(), "plugins");
@@ -29,27 +41,46 @@ final class ExternalPlugins {
     }
 
     static boolean run(Context context, String id, String action, Map<String, String> config) throws Exception {
-        synchronized (RuntimeSupport.LOCK) {
-            PluginRepository repository = repository(context);
+        PluginRepository repository = repository(context);
+        PluginManifest preloaded = repository.load(id);
+        if (AppHooks.handles(preloaded) && !action.equals("status")) {
+            synchronized (RuntimeSupport.LOCK) {
+                synchronized (pluginLock(id)) {
+                    PluginManifest manifest = repository.load(id);
+                    if (manifest != null && ("enable".equals(action)
+                            || "configure".equals(action) || "operate".equals(action))) {
+                        manifest.requireCompatibleDevice(CurrentDevice.detect());
+                    }
+                    if (AppHooks.handles(manifest)) {
+                        if (action.equals("disable") || action.equals("uninstall"))
+                            context.getSharedPreferences("plugin_restore", 0).edit().remove(id + ".error").apply();
+                        AppHooks.prepare(context);
+                        boolean enabled;
+                        try {
+                            enabled = hookSession(context, repository,
+                                    (runner, runtime) -> AppHooks.perform(runner, runtime, manifest, action, config));
+                        } finally {
+                            // An uninstall removes the package; drop its staged component sources too.
+                            if (action.equals("uninstall")) AppHooks.prepare(context);
+                        }
+                        context.getSharedPreferences("plugin_restore", 0).edit().remove(id + ".error").apply();
+                        return enabled;
+                    }
+                    return session(context, repository, runner -> {
+                        if (action.equals("disable") || action.equals("uninstall"))
+                            context.getSharedPreferences("plugin_restore", 0).edit().remove(id + ".error").apply();
+                        boolean enabled = runner.perform(id, action, config);
+                        context.getSharedPreferences("plugin_restore", 0).edit().remove(id + ".error").apply();
+                        return enabled;
+                    });
+                }
+            }
+        }
+        synchronized (pluginLock(id)) {
             PluginManifest manifest = repository.load(id);
             if (manifest != null && ("enable".equals(action)
                     || "configure".equals(action) || "operate".equals(action))) {
                 manifest.requireCompatibleDevice(CurrentDevice.detect());
-            }
-            if (AppHooks.handles(manifest) && !action.equals("status")) {
-                if (action.equals("disable") || action.equals("uninstall"))
-                    context.getSharedPreferences("plugin_restore", 0).edit().remove(id + ".error").apply();
-                AppHooks.prepare(context);
-                boolean enabled;
-                try {
-                    enabled = hookSession(context, repository,
-                            (runner, runtime) -> AppHooks.perform(runner, runtime, manifest, action, config));
-                } finally {
-                    // An uninstall removes the package; drop its staged component sources too.
-                    if (action.equals("uninstall")) AppHooks.prepare(context);
-                }
-                context.getSharedPreferences("plugin_restore", 0).edit().remove(id + ".error").apply();
-                return enabled;
             }
             return session(context, repository, runner -> {
                 if (action.equals("status")) return runner.read(id);
@@ -65,7 +96,7 @@ final class ExternalPlugins {
 
     /** Saves an app-v1 configuration document through control.sh configure. */
     static String configure(Context context, String id, String json) throws Exception {
-        synchronized (RuntimeSupport.LOCK) {
+        synchronized (pluginLock(id)) {
             PluginRepository repository = repository(context);
             PluginManifest manifest = repository.load(id);
             if (manifest != null) manifest.requireCompatibleDevice(CurrentDevice.detect());
@@ -75,7 +106,7 @@ final class ExternalPlugins {
 
     /** Runs one operation declared in the app-v1 manifest; never an arbitrary command. */
     static String operate(Context context, String id, String operation) throws Exception {
-        synchronized (RuntimeSupport.LOCK) {
+        synchronized (pluginLock(id)) {
             PluginRepository repository = repository(context);
             PluginManifest manifest = repository.load(id);
             if (manifest != null) manifest.requireCompatibleDevice(CurrentDevice.detect());
@@ -111,6 +142,7 @@ final class ExternalPlugins {
 
     private static PluginManifest importVerified(Context context, PluginRepository.Pending pending) throws Exception {
         synchronized (RuntimeSupport.LOCK) {
+            synchronized (pluginLock(pending.manifest.id)) {
             PluginRepository repository = repository(context);
             pending.manifest.requireCompatibleDevice(CurrentDevice.detect());
             PluginManifest current = repository.load(pending.manifest.id);
@@ -163,6 +195,7 @@ final class ExternalPlugins {
                     if (runner.read(installed.id)) throw new java.io.IOException("新版插件未保持停用状态，已拒绝升级。");
                 });
             });
+            }
         }
     }
 

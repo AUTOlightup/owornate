@@ -65,6 +65,7 @@ Invoke-Suite 'node-syntax' {
         'plugins/hide/hooks/settings.js',
         'plugins/hide/hooks/systemui.js',
         'plugins/storage-threshold/hooks/systemui.js',
+        'plugins/hotspot/hooks/launcher.js',
         'plugins/alipay-global/global-tap.js'
     )
     foreach ($rel in $hooks) {

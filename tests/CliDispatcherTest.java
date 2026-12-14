@@ -133,7 +133,7 @@ public final class CliDispatcherTest {
         JSONObject upgraded = callOk(host, "import",
                 new JSONObject().put("file", upgradeFile).put("apply", true).toString());
         equal("dev.owornate.monet", upgraded.getString("id"), "upgrade id");
-        equal(4, upgraded.getInt("versionCode"), "upgrade versionCode");
+        equal(5, upgraded.getInt("versionCode"), "upgrade versionCode");
         equal(true, upgraded.getBoolean("upgraded"), "upgrade flag");
         equal(3, upgraded.getInt("previousVersionCode"), "previousVersionCode");
         equal(true, upgraded.getBoolean("applied"), "upgrade applied");

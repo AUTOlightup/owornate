@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "runtime": "app-v1",
+  "permissions": [
+    "root"
+  ],
+  "devices": [
+    {
+      "model": "OW20W1",
+      "firmware": "OW20W1_11_A.92",
+      "sdk": 27,
+      "abi": "armeabi-v7a"
+    }
+  ],
+  "id": "dev.owornate.hotspot",
+  "name": "便携热点",
+  "description": "将手表 eSIM 共享为 Wi-Fi 热点，支持控制中心磁贴、表盘指示与自动保护",
+  "versionName": "1.0.3",
+  "versionCode": 4,
+  "restoreOnBoot": true,
+  "settings": [],
+  "page": {
+    "entry": "index.html"
+  },
+  "operations": [
+    "state",
+    "start_ap",
+    "stop_ap"
+  ],
+  "targets": [
+    "launcher"
+  ]
+}

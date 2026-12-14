@@ -106,7 +106,7 @@ if ($monetNames -ne 'hook.js,plugin.json,theme.jar') { throw "official Monet fil
 $shipped = Join-Path $BuildRoot 'shipped'
 & (Join-Path $tools 'pack-launcher-plugins.ps1') -OutputDirectory $shipped
 $shippedFiles = @(Get-ChildItem -LiteralPath $shipped -Filter '*.owo' -File)
-if ($shippedFiles.Count -ne 5) { throw 'Release must include monet, widgets, capture, hide and storage-threshold' }
+if ($shippedFiles.Count -ne 6) { throw 'Release must include monet, widgets, capture, hide, storage-threshold and hotspot' }
 $hideManifest = Get-Content -LiteralPath (Join-Path $tools 'hide/plugin.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $hideFile = Join-Path $shipped ('hide-' + $hideManifest.versionName + '.owo')
 $hideNames = (Get-ZipNames $hideFile) -join ','
@@ -123,7 +123,7 @@ $catalogFile = Join-Path $BuildRoot 'shipped-updates.json'
 & (Join-Path $tools 'make-update-catalog.ps1') -PluginsOnly -Repository 'example/plugins' -Tag 'release-test' -PluginPackageDirectory $shipped -OutputFile $catalogFile
 $catalog = Get-Content -LiteralPath $catalogFile -Raw -Encoding UTF8 | ConvertFrom-Json
 $ids = @($catalog.releases | ForEach-Object { $_.id } | Sort-Object)
-if (($ids -join ',') -ne 'dev.owornate.capture,dev.owornate.hide,dev.owornate.monet,dev.owornate.storage-threshold,dev.owornate.widgets') {
+if (($ids -join ',') -ne 'dev.owornate.capture,dev.owornate.hide,dev.owornate.hotspot,dev.owornate.monet,dev.owornate.storage-threshold,dev.owornate.widgets') {
     throw 'Shipped plugin catalog is incomplete'
 }
 $hideEntry = @($catalog.releases | Where-Object { $_.id -eq $hideManifest.id })

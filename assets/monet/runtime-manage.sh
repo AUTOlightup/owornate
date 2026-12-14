@@ -22,7 +22,9 @@ MARK=/data/user_de/0/com.heytap.wearable.launcher/files/watchworkshop-runtime.js
 V3_CORE_SHA=3a403add0b743cd8402bd5011bca0275024daf9197662de1e15fdc1054bd6ee6
 V3_COMMIT_SHA=c67d3f0ebb9fdcde61ea508b933a56d0c5da3b95695cd9fc19f70310bdfb211f
 V3_SERVICE_SHA=8aed10eae6decece2abbd013a15c58ccf5b3ff5033c3c4bfa335d8e01648cbb7
-CORE_SHA=3729267f6fdd08bb200510b04f84a7166c55bc5c876405befd68091b80a1113c
+V4_CORE_SHA=3729267f6fdd08bb200510b04f84a7166c55bc5c876405befd68091b80a1113c
+V5_PREV_CORE_SHA=2d41f6944020053a398b1e1493d0a2d16dd103f897084d7be9cf7085a482ed38
+CORE_SHA=cea8a7ad804bd8334fbc7326bcaf8a8ce6143eb4332339ca2870fd594c4c8971
 COMMIT_SHA=c67d3f0ebb9fdcde61ea508b933a56d0c5da3b95695cd9fc19f70310bdfb211f
 SETTINGS_CORE_SHA=b05339151581f11a264c633331ff9b7aba1543fc706d73b5338db8d994b398e3
 SETTINGS_COMMIT_SHA=b57eaa9ad7c02a447bac1deccb5f4845ec95254a7a61311ad1017015c7d421cc
@@ -287,16 +289,20 @@ v3_owned() {
   fi
   return 0
 }
-v4_owned() { layered_owned 4 "$V4_SERVICE_SHA"; }
+v4_owned() {
+  layered_owned 4 "$V4_SERVICE_SHA" "$V4_CORE_SHA" || layered_owned 4 "$V4_SERVICE_SHA" "$CORE_SHA"
+}
 v5_owned() {
-  layered_owned 5 "$SERVICE_SHA" || layered_owned 5 "$V5_PREV_FRIDA17_SERVICE_SHA" ||
-    layered_owned 5 "$V5_PRE_FRIDA17_SERVICE_SHA" ||
-    layered_owned 5 "$V5_PREVIOUS_SERVICE_SHA" || layered_owned 5 "$V5_BEFORE_SYSTEMUI_SERVICE_SHA"
+  layered_owned 5 "$SERVICE_SHA" "$CORE_SHA" || layered_owned 5 "$SERVICE_SHA" "$V5_PREV_CORE_SHA" || layered_owned 5 "$SERVICE_SHA" "$V4_CORE_SHA" ||
+    layered_owned 5 "$V5_PREV_FRIDA17_SERVICE_SHA" "$CORE_SHA" || layered_owned 5 "$V5_PREV_FRIDA17_SERVICE_SHA" "$V4_CORE_SHA" ||
+    layered_owned 5 "$V5_PRE_FRIDA17_SERVICE_SHA" "$CORE_SHA" || layered_owned 5 "$V5_PRE_FRIDA17_SERVICE_SHA" "$V4_CORE_SHA" ||
+    layered_owned 5 "$V5_PREVIOUS_SERVICE_SHA" "$CORE_SHA" || layered_owned 5 "$V5_PREVIOUS_SERVICE_SHA" "$V4_CORE_SHA" ||
+    layered_owned 5 "$V5_BEFORE_SYSTEMUI_SERVICE_SHA" "$CORE_SHA" || layered_owned 5 "$V5_BEFORE_SYSTEMUI_SERVICE_SHA" "$V4_CORE_SHA"
 }
 layered_owned() {
-  local version=$1 f d x name base actual receipt ids= theme_ok=0 settings=0 systemui=0
+  local version=$1 core_pin=${3:-$CORE_SHA} f d x name base actual receipt ids= theme_ok=0 settings=0 systemui=0
   [ "$(cat "$BASE/runtime-version" 2>/dev/null)" = "$version" ] || return 1
-  [ "$(sha "$BASE/runtime-core.js")" = "$CORE_SHA" ] || return 1
+  [ "$(sha "$BASE/runtime-core.js")" = "$core_pin" ] || return 1
   [ "$(sha "$BASE/runtime-commit.js")" = "$COMMIT_SHA" ] || return 1
   [ "$(sha "$BASE/runtime-service.sh")" = "$2" ] || return 1
   if [ "$version" = 5 ]; then
@@ -675,7 +681,7 @@ validate_source_foundation() {
 }
 stage_foundation() {
   local f from=$SOURCE
-  if layered_owned 5 "$SERVICE_SHA"; then from=$BASE; else validate_source_foundation; fi
+  if layered_owned 5 "$SERVICE_SHA" "$CORE_SHA"; then from=$BASE; else validate_source_foundation; fi
   for f in runtime-core.js runtime-commit.js runtime-service.sh settings-core.js settings-commit.js systemui-core.js systemui-commit.js; do
     cp "$from/$f" "$STAGE/$f" || fail COPY_FAILED
   done

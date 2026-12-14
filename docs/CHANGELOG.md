@@ -1,5 +1,12 @@
 # 版本记录
 
+## 1.2.0 / code49 — 便携热点、控制中心多页磁贴总线与插件页提速
+
+- **新增公开插件 `便携热点`（`dev.owornate.hotspot 1.0.3`）**：支持 OPPO Watch 2 eSIM 移动网络共享为 Wi-Fi 热点（`hostapd` + `dnsmasq` + 策略路由 + `iptables` NAT），提供控制中心第 2 页快捷磁贴（点击启停、长按直达设置）、表盘顶部绿点指示（单击进设置、双击关闭）、息屏唤醒锁、无连接自动关闭、低电量/高温保护、已连接设备与高级设置二级页、以及配置实时保存与自动刷新。
+- **控制中心多页磁贴总线**：`runtime-core.js` 新增 `globalThis.__owControlTiles` 共享协调总线，支持第三方磁贴自动分页防溢出，并修复多磁贴刷新引用问题。
+- **插件页面提速与受保护快捷入口**：`DeviceQueues` 新增独立 `PLUGIN_PAGE` 队列，`ExternalPlugins` 拆分为按插件粒度加锁（消除与主页莫奈/小组件的 12s 锁争用），`PluginPageActivity` 内存缓存静态桥接资源；新增受 `STATUS_BAR` 权限保护的 `PluginEntryActivity` 供控制中心与表盘指示器快速直达插件设置页。
+- **统一插件版本**：`monet 1.1.3`、`widgets 1.0.2`、`capture 1.1.2`、`hide 1.1.2`、`storage-threshold 1.0.2`、`hotspot 1.0.3`、`alipay-global 0.2.3`。
+
 ## 1.1.0 / code48 — 双机型统一支持（OPPO Watch 2 & OPPO Watch 3 Pro）
 
 - **双机型统一支持与门禁**：`plugin.json` 新增 `devices` 数组声明与多机型运行时门禁（向后兼容单 `device`）。6 份公开插件统一单包同时支持 `OW20W1 / OW20W1_11_A.92`（Android 8.1 / Frida 16）与 `OWW211 / OWW211_11_A.142`（Android 11 / Frida 17 + `java-bridge-shim`）；不兼容包自动拦截并清理残留，绝不连坐其他兼容插件。

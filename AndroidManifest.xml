@@ -18,8 +18,9 @@
   - RuntimeAccessibility 由独立安装流程启用，兼容模式不启用；构建只打包。
     它只处理 Launcher 事件，不读取窗口内容；只有持有 BIND_ACCESSIBILITY_SERVICE 的系统
     能绑定它，不监听端口、不导出调试入口。
-  - CaptureEntryActivity 只允许持有 STATUS_BAR 的系统端（Launcher / system uid）与本包调用；
-    它只接受截图/录屏短按与打开对应设置四个固定动作，不接收 shell。模块页、设置和服务均不导出。
+  - CaptureEntryActivity 与 PluginEntryActivity 只允许持有 STATUS_BAR 的系统端（Launcher / system uid）与本包调用；
+    前者只接受截图/录屏四个固定动作，后者仅接受已安装 app-v1 插件的 pluginId 并转发至 PluginPageActivity，
+    不接收 shell；模块页、设置和服务均不导出。
   - CaptureService 只在用户截屏/录屏期间前台运行，无开机录制或常驻录制服务。
   - CliProvider 仅允许持有 signature 级自定义权限且 Binder.getCallingUid() == 0 的本机
     root ADB 调用（query/insert/delete/update 全部拒绝）；绝不暴露任意 shell 或任意
@@ -29,8 +30,8 @@
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="dev.codex.watchworkshop"
-    android:versionCode="48"
-    android:versionName="1.1.0">
+    android:versionCode="49"
+    android:versionName="1.2.0">
 
     <uses-sdk
         android:minSdkVersion="26"
@@ -76,6 +77,11 @@
         <activity android:name="dev.codex.watchworkshop.CaptureEntryActivity"
             android:exported="true" android:permission="android.permission.STATUS_BAR"
             android:taskAffinity="dev.codex.watchworkshop.capture.entry"
+            android:excludeFromRecents="true" android:noHistory="true"
+            android:theme="@style/CaptureEntryTheme" />
+        <activity android:name="dev.codex.watchworkshop.PluginEntryActivity"
+            android:exported="true" android:permission="android.permission.STATUS_BAR"
+            android:taskAffinity="dev.codex.watchworkshop.plugin.entry"
             android:excludeFromRecents="true" android:noHistory="true"
             android:theme="@style/CaptureEntryTheme" />
         <activity android:name="dev.codex.watchworkshop.CaptureOptionsActivity"

@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>便携热点</title>
+<link rel="stylesheet" href="/__owo/base.css">
+<link rel="stylesheet" href="style.css">
+<script src="/__owo/bridge.js"></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<div id="message" class="ow-note" hidden></div>
+
+<main id="home">
+  <div id="state" class="state">
+    <span id="stateTitle" class="state-title">正在读取</span>
+    <span id="stateDetail" class="state-detail"></span>
+  </div>
+
+  <div class="action-row">
+    <button id="toggleApBtn" class="ow-button primary" type="button" disabled>开启热点</button>
+  </div>
+
+  <h3>热点名称与密码</h3>
+  <div class="field-box">
+    <input id="ssidInput" type="text" maxlength="32" placeholder="热点名称（SSID）" disabled>
+  </div>
+  <div class="field-box pass-box">
+    <input id="passInput" type="password" maxlength="63" placeholder="8-63位密码" disabled>
+    <button id="togglePassBtn" class="mini-btn" type="button" disabled>显示</button>
+  </div>
+
+  <h3>选项</h3>
+  <label class="ow-row">
+    <span class="ow-row-main">
+      <span class="ow-row-title">表盘顶部指示</span>
+      <span class="ow-row-sub">单击进设置，双击关闭</span>
+    </span>
+    <input id="showIndicator" class="ow-switch" type="checkbox" disabled>
+  </label>
+  <button id="openClients" class="ow-row" type="button">
+    <span class="ow-row-main">
+      <span class="ow-row-title">已连接设备</span>
+      <span id="clientsSub" class="ow-row-sub">热点未开启</span>
+    </span>
+    <span class="chevron" aria-hidden="true">›</span>
+  </button>
+  <button id="openAdvanced" class="ow-row" type="button" disabled>
+    <span class="ow-row-main">
+      <span class="ow-row-title">高级设置</span>
+      <span id="advancedSub" class="ow-row-sub"></span>
+    </span>
+    <span class="chevron" aria-hidden="true">›</span>
+  </button>
+</main>
+
+<main id="advancedPage" hidden>
+  <h2>高级设置</h2>
+
+  <h3>信道</h3>
+  <div id="channelGrid" class="preset-grid grid-3">
+    <button class="preset-btn" type="button" data-key="channel" data-val="1" disabled>CH 1</button>
+    <button class="preset-btn" type="button" data-key="channel" data-val="6" disabled>CH 6</button>
+    <button class="preset-btn" type="button" data-key="channel" data-val="11" disabled>CH 11</button>
+  </div>
+
+  <h3>无线模式</h3>
+  <div id="modeGrid" class="preset-grid grid-2">
+    <button class="preset-btn" type="button" data-key="wifiMode" data-val="n" disabled>802.11n</button>
+    <button class="preset-btn" type="button" data-key="wifiMode" data-val="g" disabled>802.11g</button>
+  </div>
+
+  <h3>DNS 模式</h3>
+  <div id="dnsGrid" class="preset-grid grid-3">
+    <button class="preset-btn" type="button" data-key="dnsMode" data-val="auto" disabled>自动</button>
+    <button class="preset-btn" type="button" data-key="dnsMode" data-val="cn" disabled>国内</button>
+    <button class="preset-btn" type="button" data-key="dnsMode" data-val="global" disabled>国际</button>
+  </div>
+
+  <h3>保活</h3>
+  <label class="ow-row">
+    <span class="ow-row-main">
+      <span class="ow-row-title">息屏保持连接</span>
+      <span class="ow-row-sub">持唤醒锁防止休眠断流</span>
+    </span>
+    <input id="keepAwake" class="ow-switch" type="checkbox" disabled>
+  </label>
+
+  <h3>无连接自动关闭</h3>
+  <div id="idleGrid" class="preset-grid grid-flex-5">
+    <button class="preset-btn" type="button" data-key="idleMinutes" data-val="0" disabled>关</button>
+    <button class="preset-btn" type="button" data-key="idleMinutes" data-val="5" disabled>5分</button>
+    <button class="preset-btn" type="button" data-key="idleMinutes" data-val="10" disabled>10分</button>
+    <button class="preset-btn" type="button" data-key="idleMinutes" data-val="15" disabled>15分</button>
+    <button class="preset-btn" type="button" data-key="idleMinutes" data-val="30" disabled>30分</button>
+  </div>
+
+  <h3>低电量保护</h3>
+  <div id="batGrid" class="preset-grid grid-2">
+    <button class="preset-btn" type="button" data-key="minBattery" data-val="0" disabled>关</button>
+    <button class="preset-btn" type="button" data-key="minBattery" data-val="15" disabled>15%</button>
+    <button class="preset-btn" type="button" data-key="minBattery" data-val="20" disabled>20%</button>
+    <button class="preset-btn" type="button" data-key="minBattery" data-val="30" disabled>30%</button>
+  </div>
+
+  <h3>高温保护</h3>
+  <div id="tempGrid" class="preset-grid grid-2">
+    <button class="preset-btn" type="button" data-key="maxTempC" data-val="0" disabled>关</button>
+    <button class="preset-btn" type="button" data-key="maxTempC" data-val="40" disabled>40°C</button>
+    <button class="preset-btn" type="button" data-key="maxTempC" data-val="42" disabled>42°C</button>
+    <button class="preset-btn" type="button" data-key="maxTempC" data-val="45" disabled>45°C</button>
+  </div>
+
+  <p>关闭热点后自动恢复原 Wi-Fi 状态</p>
+</main>
+
+<main id="clientsPage" hidden>
+  <h2>已连接设备</h2>
+  <div id="clientsSummary" class="clients-summary"></div>
+  <div id="clientsList" class="clients-list"></div>
+  <div id="clientsEmpty" class="clients-empty" hidden></div>
+</main>
+</body>
+</html>
