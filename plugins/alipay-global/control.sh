@@ -82,10 +82,30 @@ setting() {
 }
 SHIM=/data/local/tmp/watchworkshop-runtime/java-bridge-shim.js
 injector_version=
+selinux_patched() {
+    [ -r /sys/fs/selinux/policy ] && [ -e /sys/fs/selinux/load ] &&
+        grep -aq frida_memfd /sys/fs/selinux/policy 2>/dev/null &&
+        grep -aq frida_file /sys/fs/selinux/policy 2>/dev/null
+}
+run_injector() {
+    mode=$1; shift
+    if [ -e /sys/fs/selinux/load ] && { [ "$mode" = version ] || selinux_patched; }; then
+        if [ -x /vendor/bin/busybox ] && /vendor/bin/busybox unshare -m --propagation slave true 2>/dev/null; then
+            /vendor/bin/busybox unshare -m --propagation slave /system/bin/sh -c \
+                '/vendor/bin/busybox mount -o bind /dev/null /sys/fs/selinux/load 2>/dev/null; exec "$@"' _ "$@"
+            return $?
+        elif command -v unshare >/dev/null 2>&1 && unshare -m --propagation slave true 2>/dev/null; then
+            unshare -m --propagation slave /system/bin/sh -c \
+                'mount -o bind /dev/null /sys/fs/selinux/load 2>/dev/null; exec "$@"' _ "$@"
+            return $?
+        fi
+    fi
+    "$@"
+}
 choose_injector() {
     for candidate in /data/local/tmp/watchworkshop-runtime/frida-inject /data/local/tmp/watchhide/frida-inject; do
         if [ -x "$candidate" ]; then
-            version=$(timeout 1 "$candidate" --version 2>/dev/null || true)
+            version=$(run_injector version timeout 1 "$candidate" --version 2>/dev/null || true)
             if [ "$version" = 16.7.19 ]; then injector="$candidate"; injector_version="$version"; return; fi
             if [ "$version" = 17.31.0 ]; then
                 [ -s "$SHIM" ] || fail 'Frida 17 缺少 java-bridge-shim.js'
@@ -130,7 +150,7 @@ enable_core() {
             inject_timeout=20
             ready_polls=30
         fi
-        timeout -k 1 "$inject_timeout" "$injector" -p "$pid" -s "$PAYLOAD" -e > "$OW_PLUGIN_DATA/inject.log" 2>&1 || true
+        run_injector inject timeout -k 1 "$inject_timeout" "$injector" -p "$pid" -s "$PAYLOAD" -e > "$OW_PLUGIN_DATA/inject.log" 2>&1 || true
         count=0
         until read_state; do
             [ "$count" -lt "$ready_polls" ] || fail 'NFC Hook 尚未就绪，已保留注入记录，请刷新状态'

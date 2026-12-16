@@ -41,7 +41,8 @@ OLD_HOOK_SHA=473ab51ed1888c278a414877eaafe04b59c6aa6d02a670548a50982ecac6aa35
 OLD_SERVICE_SHA=0039a0fc5098695bdee8d0982b7a1f6dc8a150d944b08f5763c25c008de4ffff
 # RUNTIME_SHA is the released v2 hook baseline, not the new composite pin.
 RUNTIME_SHA=b712c05bfd1683e79371f5ad2a1891f0bad79b6c014adda9fa54ac9259fc249d
-SERVICE_SHA=cb95c21ce0fa5aca47ed580c92584098bc4b7e1e9d0e0aa46043b3ddfb20abe9
+SERVICE_SHA=154966286555e28c4530ce07857a5003a5422b91d5900eb1cdb59bc07615f7a8
+V5_PREV_SELINUX_SERVICE_SHA=cb95c21ce0fa5aca47ed580c92584098bc4b7e1e9d0e0aa46043b3ddfb20abe9
 V5_PREV_FRIDA17_SERVICE_SHA=bf6e5a0169dd17576553ff400cc3b7aa2c87152b0ad8b15b1af7d666dfc41c70
 V5_PRE_FRIDA17_SERVICE_SHA=81e5ff65f0915113e6349a318a4a1dc9f21c3f8857564c42cb593748d14de8bc
 CODE24_RUNTIME_SHA=b712c05bfd1683e79371f5ad2a1891f0bad79b6c014adda9fa54ac9259fc249d
@@ -294,6 +295,7 @@ v4_owned() {
 }
 v5_owned() {
   layered_owned 5 "$SERVICE_SHA" "$CORE_SHA" || layered_owned 5 "$SERVICE_SHA" "$V5_PREV_CORE_SHA" || layered_owned 5 "$SERVICE_SHA" "$V4_CORE_SHA" ||
+    layered_owned 5 "$V5_PREV_SELINUX_SERVICE_SHA" "$CORE_SHA" || layered_owned 5 "$V5_PREV_SELINUX_SERVICE_SHA" "$V5_PREV_CORE_SHA" || layered_owned 5 "$V5_PREV_SELINUX_SERVICE_SHA" "$V4_CORE_SHA" ||
     layered_owned 5 "$V5_PREV_FRIDA17_SERVICE_SHA" "$CORE_SHA" || layered_owned 5 "$V5_PREV_FRIDA17_SERVICE_SHA" "$V4_CORE_SHA" ||
     layered_owned 5 "$V5_PRE_FRIDA17_SERVICE_SHA" "$CORE_SHA" || layered_owned 5 "$V5_PRE_FRIDA17_SERVICE_SHA" "$V4_CORE_SHA" ||
     layered_owned 5 "$V5_PREVIOUS_SERVICE_SHA" "$CORE_SHA" || layered_owned 5 "$V5_PREVIOUS_SERVICE_SHA" "$V4_CORE_SHA" ||
@@ -931,7 +933,8 @@ if [ "$ACTION" = install ] && [ -n "$REPLACE_FEATURE" ]; then NEED_STAGE=1; fi
 if [ "$ACTION" = update ] || [ "$ACTION" = repair ]; then NEED_STAGE=1; fi
 if [ "$ACTION" = uninstall ] && [ -n "$TARGETS" ]; then NEED_STAGE=1; fi
 if [ "$ACTION" = enable ] && [ "$(cat "$BASE/runtime-version" 2>/dev/null)" = 5 ] &&
-   { [ "$(sha "$BASE/runtime-service.sh")" = "$V5_PREV_FRIDA17_SERVICE_SHA" ] ||
+   { [ "$(sha "$BASE/runtime-service.sh")" = "$V5_PREV_SELINUX_SERVICE_SHA" ] ||
+     [ "$(sha "$BASE/runtime-service.sh")" = "$V5_PREV_FRIDA17_SERVICE_SHA" ] ||
      [ "$(sha "$BASE/runtime-service.sh")" = "$V5_PRE_FRIDA17_SERVICE_SHA" ] ||
      [ "$(sha "$BASE/runtime-service.sh")" = "$V5_PREVIOUS_SERVICE_SHA" ] ||
      [ "$(sha "$BASE/runtime-service.sh")" = "$V5_BEFORE_SYSTEMUI_SERVICE_SHA" ]; }; then NEED_STAGE=1; fi

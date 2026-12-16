@@ -79,11 +79,31 @@ wait_state() {
     done
     fail '插件未确认操作结果，请刷新状态；若仍异常，请关闭支付宝后重试'
 }
+selinux_patched() {
+    [ -r /sys/fs/selinux/policy ] && [ -e /sys/fs/selinux/load ] &&
+        grep -aq frida_memfd /sys/fs/selinux/policy 2>/dev/null &&
+        grep -aq frida_file /sys/fs/selinux/policy 2>/dev/null
+}
+run_injector() {
+    mode=$1; shift
+    if [ -e /sys/fs/selinux/load ] && { [ "$mode" = version ] || selinux_patched; }; then
+        if [ -x /vendor/bin/busybox ] && /vendor/bin/busybox unshare -m --propagation slave true 2>/dev/null; then
+            /vendor/bin/busybox unshare -m --propagation slave /system/bin/sh -c \
+                '/vendor/bin/busybox mount -o bind /dev/null /sys/fs/selinux/load 2>/dev/null; exec "$@"' _ "$@"
+            return $?
+        elif command -v unshare >/dev/null 2>&1 && unshare -m --propagation slave true 2>/dev/null; then
+            unshare -m --propagation slave /system/bin/sh -c \
+                'mount -o bind /dev/null /sys/fs/selinux/load 2>/dev/null; exec "$@"' _ "$@"
+            return $?
+        fi
+    fi
+    "$@"
+}
 choose_injector() {
     # Both locations are existing OWOrnate/WatchHide foundations, never overwritten here.
     for candidate in /data/local/tmp/watchworkshop-runtime/frida-inject /data/local/tmp/watchhide/frida-inject; do
         if [ -x "$candidate" ]; then
-            version=$(timeout 2 "$candidate" --version 2>/dev/null || true)
+            version=$(run_injector version timeout 2 "$candidate" --version 2>/dev/null || true)
             if [ "$version" = 16.7.19 ]; then injector="$candidate"; return; fi
         fi
     done
@@ -125,7 +145,7 @@ enable() {
     printf 'var OW_ALIPAY_SESSION = {token:"%s",revision:1};\n' "$token" > "$OW_PLUGIN_DATA/payload.js"
     emit_payload >> "$OW_PLUGIN_DATA/payload.js"
     # Native attach ends with -e. The event-driven script lives only in this Alipay process.
-    timeout 7 "$injector" -p "$pid" -s "$OW_PLUGIN_DATA/payload.js" -e > "$OW_PLUGIN_DATA/inject.log" 2>&1 || true
+    run_injector inject timeout 7 "$injector" -p "$pid" -s "$OW_PLUGIN_DATA/payload.js" -e > "$OW_PLUGIN_DATA/inject.log" 2>&1 || true
     wait_state enable
     status
 }

@@ -1,5 +1,11 @@
 # 版本记录
 
+## 1.2.1 / code50 — 消除 Frida 重复重载 SELinux 策略导致的系统软重启与睡眠锁屏异常
+
+- **隔离重复 SELinux 策略重载（根治睡眠模式跳转“晚上好”与系统软重启）**：`runtime-service.sh` 新增 `selinux_patched()` 与 `exec_inject()`，在内核策略已包含 `frida_memfd` 与 `frida_file`（或仅查询 `--version`）时，通过 `unshare -m --propagation slave` 私有挂载命名空间将 `/dev/null` 绑定至 `/sys/fs/selinux/load` 后再 `exec frida-inject`。既保留冷启动首次策略注入能力（兼容 OW2 Permissive 与 OW3P Enforcing），又彻底消除后续注入触发内核策略重载竞态导致 `servicemanager` 报 `Unknown class service_manager`、撞崩 `system_server` / `com.android.phone` 的问题；不支持 `unshare` 时自动安全回退。
+- **同步更新 `runtime-manage.sh` 迁移指纹与单测**：保留 `v1.2.0` 旧服务指纹 `V5_PREV_SELINUX_SERVICE_SHA` 支持无缝升级，`runtime_supervisor_shell_test.py` 补充 4 项 SELinux 隔离与回退场景测试。
+- **支付宝插件同步防护**：`dev.owornate.alipay-global` 升级至 **`0.2.4`（`code 6`）**、`dev.owornate.alipay-tap` 升级至 **`0.1.1`（`code 2`）**，同步通过 `run_injector()` 消除 `--version` 与注入时的重复 `load_policy`。
+
 ## 1.2.0 / code49 — 便携热点、控制中心多页磁贴总线与插件页提速
 
 - **新增公开插件 `便携热点`（`dev.owornate.hotspot 1.0.3`）**：支持 OPPO Watch 2 eSIM 移动网络共享为 Wi-Fi 热点（`hostapd` + `dnsmasq` + 策略路由 + `iptables` NAT），提供控制中心第 2 页快捷磁贴（点击启停、长按直达设置）、表盘顶部绿点指示（单击进设置、双击关闭）、息屏唤醒锁、无连接自动关闭、低电量/高温保护、已连接设备与高级设置二级页、以及配置实时保存与自动刷新。

@@ -115,3 +115,75 @@ systemui_step() { echo systemui >> "$BASE/steps"; }
                     process.wait(timeout=10)
 
 print('runtime_supervisor_shell_test: 6 scenarios passed')
+
+# Exercise selinux_patched() and exec_inject() directly from production runtime-service.sh.
+with tempfile.TemporaryDirectory(prefix='owornate-selinux-iso-') as iso_scratch:
+    iso_root = Path(iso_scratch)
+    bin_dir = iso_root / 'bin'
+    selinux_dir = iso_root / 'selinux'
+    bin_dir.mkdir()
+    selinux_dir.mkdir()
+    trace_file = iso_root / 'trace.log'
+    inject_stub = iso_root / 'frida-inject'
+    inject_stub.write_text('#!/bin/sh\necho "INJECT:$*" >> "' + trace_file.as_posix() + '"\n', encoding='utf-8', newline='\n')
+    inject_stub.chmod(0o755)
+    unshare_stub = bin_dir / 'unshare'
+    unshare_stub.write_text(
+        '#!/bin/sh\n'
+        'if [ "${4:-}" = "true" ]; then exit 0; fi\n'
+        'echo "UNSHARE:$*" >> "' + trace_file.as_posix() + '"\n'
+        'shift 3\n'
+        'exec "$@"\n',
+        encoding='utf-8', newline='\n',
+    )
+    unshare_stub.chmod(0o755)
+    mount_stub = bin_dir / 'mount'
+    mount_stub.write_text('#!/bin/sh\necho "MOUNT:$*" >> "' + trace_file.as_posix() + '"\n', encoding='utf-8', newline='\n')
+    mount_stub.chmod(0o755)
+
+    harness_script = source.replace('BASE=/data/local/tmp/watchworkshop-runtime', 'BASE=./base')
+    harness_script = harness_script.replace('/sys/fs/selinux/', selinux_dir.as_posix() + '/')
+    harness_script = harness_script.replace('/vendor/bin/busybox', (iso_root / 'no-busybox').as_posix())
+    harness_script = harness_script.replace('/system/bin/sh', '/bin/sh')
+    harness_script = harness_script.replace('mount -o bind', './bin/mount -o bind')
+    harness_script = harness_script.replace(
+        '[ "$(id -u)" = 0 ] || { echo \'Root adbd required\'; exit 1; }',
+        'id() { echo 0; }\n[ "$(id -u)" = 0 ] || { echo \'Root adbd required\'; exit 1; }',
+        1,
+    )
+    harness_script = harness_script.replace(
+        'case "${1:-status}" in',
+        'INJECT="' + inject_stub.as_posix() + '"\n'
+        'if [ "${1:-}" = "__test_exec_inject" ]; then shift; exec_inject "$@"; fi\n'
+        'case "${1:-status}" in',
+        1,
+    )
+    (iso_root / 'base').mkdir()
+    test_sh = iso_root / 'runtime-service.sh'
+    test_sh.write_text(harness_script, encoding='utf-8', newline='\n')
+    env = {'PATH': './bin:/usr/bin:/bin', 'MSYS_NO_PATHCONV': '1'}
+
+    # 1) Fallback when /sys/fs/selinux/load is absent -> direct exec.
+    subprocess.run([args.bash, '--noprofile', '--norc', test_sh.as_posix(), '__test_exec_inject', 'inject', '-p', '100'], check=True, env=env, cwd=iso_root, timeout=10)
+    assert trace_file.read_text().splitlines() == ['INJECT:-p 100']
+
+    # 2) Policy lacks frida_memfd: inject runs directly, version still isolates.
+    trace_file.write_text('', encoding='utf-8')
+    (selinux_dir / 'load').write_text('', encoding='utf-8')
+    (selinux_dir / 'policy').write_bytes(b'dummy_policy_only')
+    subprocess.run([args.bash, '--noprofile', '--norc', test_sh.as_posix(), '__test_exec_inject', 'inject', '-p', '101'], check=True, env=env, cwd=iso_root, timeout=10)
+    assert trace_file.read_text().splitlines() == ['INJECT:-p 101']
+
+    trace_file.write_text('', encoding='utf-8')
+    subprocess.run([args.bash, '--noprofile', '--norc', test_sh.as_posix(), '__test_exec_inject', 'version', '--version'], check=True, env=env, cwd=iso_root, timeout=10)
+    lines = trace_file.read_text().splitlines()
+    assert len(lines) == 3 and lines[0].startswith('UNSHARE:-m --propagation slave /bin/sh -c') and lines[1].startswith('MOUNT:-o bind /dev/null ') and lines[2] == 'INJECT:--version'
+
+    # 3) Policy has both frida_memfd and frida_file: inject isolates via unshare + bind /dev/null.
+    trace_file.write_text('', encoding='utf-8')
+    (selinux_dir / 'policy').write_bytes(b'hdr\x00frida_memfd\x00frida_file\x00end')
+    subprocess.run([args.bash, '--noprofile', '--norc', test_sh.as_posix(), '__test_exec_inject', 'inject', '-p', '102', '-e'], check=True, env=env, cwd=iso_root, timeout=10)
+    lines = trace_file.read_text().splitlines()
+    assert len(lines) == 3 and lines[0].startswith('UNSHARE:-m --propagation slave /bin/sh -c') and lines[1].startswith('MOUNT:-o bind /dev/null ') and lines[2] == 'INJECT:-p 102 -e'
+
+print('runtime_supervisor_shell_test: 4 selinux isolation scenarios passed')

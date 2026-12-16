@@ -165,6 +165,24 @@ log() {
   [ ! -f "$BASE/service.log" ] || [ "$(wc -c <"$BASE/service.log")" -lt 65536 ] || mv "$BASE/service.log" "$BASE/service.log.old"
   printf '%s %s\n' "$(date '+%m-%d %H:%M:%S')" "$*" >>"$BASE/service.log"
 }
+selinux_patched() {
+  [ -r /sys/fs/selinux/policy ] && [ -e /sys/fs/selinux/load ] &&
+    grep -aq frida_memfd /sys/fs/selinux/policy 2>/dev/null &&
+    grep -aq frida_file /sys/fs/selinux/policy 2>/dev/null
+}
+exec_inject() {
+  local mode=$1; shift
+  if [ -e /sys/fs/selinux/load ] && { [ "$mode" = version ] || selinux_patched; }; then
+    if [ -x /vendor/bin/busybox ] && /vendor/bin/busybox unshare -m --propagation slave true 2>/dev/null; then
+      exec /vendor/bin/busybox unshare -m --propagation slave /system/bin/sh -c \
+        '/vendor/bin/busybox mount -o bind /dev/null /sys/fs/selinux/load 2>/dev/null; exec "$@"' _ "$INJECT" "$@"
+    elif command -v unshare >/dev/null 2>&1 && unshare -m --propagation slave true 2>/dev/null; then
+      exec unshare -m --propagation slave /system/bin/sh -c \
+        'mount -o bind /dev/null /sys/fs/selinux/load 2>/dev/null; exec "$@"' _ "$INJECT" "$@"
+    fi
+  fi
+  exec "$INJECT" "$@"
+}
 inject() {
   local p script check pre alive child n rc stat tail run_script staged=
   p=$1; script=${2:-$BASE/hook.js}; check=${3:-ours}; pre=${4:-}; alive=${5:-is_launcher}
@@ -175,7 +193,7 @@ inject() {
   fi
   run_script=$script
   if [ -s "$SHIM" ]; then
-    case "$("$INJECT" --version 2>/dev/null || true)" in
+    case "$(exec_inject version --version 2>/dev/null || true)" in
       17.*)
         staged="$BASE/.inject-${pre}payload.js"
         { cat "$SHIM"; printf '\n;\n'; cat "$script"; } >"$staged" || return 1
@@ -184,7 +202,7 @@ inject() {
     esac
   fi
   log "inject ${pre}pid=$p"
-  "$INJECT" -p "$p" -s "$run_script" -e >"$BASE/${pre}inject.log" 2>&1 &
+  ( exec_inject inject -p "$p" -s "$run_script" -e ) >"$BASE/${pre}inject.log" 2>&1 &
   child=$!
   printf '%s\n' "$child" >"$BASE/${pre}inject.pid"
   n=0
